@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 import type { GameWithPlayers } from '@shared/types';
 import type { Color } from '@shared/clock';
 import { scoreFor } from '@shared/game-rules';
-import { IconCrown, IconFlag, IconRestart, IconBrain, IconHome, IconClose, IconTarget } from '@/ui/icons';
+import { IconRestart, IconBrain, IconHome, IconClose } from '@/ui/icons';
+import { Sprite } from '@/ui/Sprite';
 import { TERMINATION_LABEL } from './format';
 
 function useCountUp(target: number, duration = 1100, delay = 450) {
@@ -66,7 +67,7 @@ export function EndCard({ game, myColor, onClose, onRematch, rematchState, busy 
       <div className={`end-card ${tone}`} role="dialog" aria-modal="true" aria-labelledby="end-title">
         {tone === 'win' && <Confetti />}
         <button type="button" className="btn btn-ghost btn-icon" style={{ position: 'absolute', right: 10, top: 10 }} onClick={onClose} aria-label="Chiudi"><IconClose size={20} /></button>
-        <div className="end-medal">{tone === 'win' ? <IconCrown size={44} /> : tone === 'loss' ? <IconFlag size={40} /> : <IconTarget size={40} />}</div>
+        <div className="end-medal"><Sprite name={tone === 'win' ? 'trophy' : tone === 'loss' ? 'chess_pawn' : 'handshake'} size={96} /></div>
         <h2 id="end-title">{title}</h2>
         <p>{aborted ? 'Nessun punteggio assegnato.' : reason ? `${game.result} ${reason}` : game.result}</p>
         {game.rated && !aborted && myColor && (

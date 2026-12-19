@@ -7,6 +7,7 @@ import { timeAgo } from '@/chess/format';
 import { supabase } from '@/lib/supabase';
 import { Avatar, Spinner } from '@/ui/common';
 import { CategoryIcon } from '@/ui/CategoryIcon';
+import { Sprite } from '@/ui/Sprite';
 import { IconBrain, IconNext, IconPrev } from '@/ui/icons';
 
 const SELECT = '*, white:chess_profiles!white_id(user_id,username,avatar_url,ratings), black:chess_profiles!black_id(user_id,username,avatar_url,ratings)';
@@ -52,7 +53,7 @@ export function GameList({ userId }: { userId: string }) {
         </div>
       </div>
       {rows === null ? <div className="empty"><Spinner /></div> : failed ? <div className="empty"><p>Non riesco a caricare le partite.</p></div> : rows.length === 0 ? (
-        <div className="empty"><p>Nessuna partita qui. Gioca la prima!</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>
+        <div className="empty"><Sprite name="chess_pawn" size={80} /><p>Nessuna partita qui. Gioca la prima!</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>
       ) : (
         <div className="list">
           {rows.map((game) => {

@@ -83,7 +83,7 @@ export interface UserSettings {
 
 export const DEFAULT_SETTINGS: UserSettings = {
   pieceSet: 'cburnett',
-  boardTheme: 'blue',
+  boardTheme: 'violet',
   sound: true,
   volume: 0.7,
   coordinates: true,

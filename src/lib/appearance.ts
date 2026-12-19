@@ -14,8 +14,8 @@ export const PIECE_SETS: PieceSet[] = [
 export interface BoardTheme { id: string; name: string; light: string; dark: string }
 
 export const BOARD_THEMES: BoardTheme[] = [
+    { id: 'violet', name: 'Viola', light: '#d9cdf0', dark: '#5c4b8a' },
   { id: 'blue', name: 'Blu', light: '#e8e6d1', dark: '#4f78a5' },
-  { id: 'violet', name: 'Viola', light: '#d9cdf2', dark: '#7a54b8' },
   { id: 'green', name: 'Verde', light: '#eeeed2', dark: '#769656' },
   { id: 'wood', name: 'Legno', light: '#f0d9b5', dark: '#b58863' },
   { id: 'slate', name: 'Ardesia', light: '#c9d1d9', dark: '#5b6b7d' },

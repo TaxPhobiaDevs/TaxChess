@@ -42,7 +42,7 @@ function Sidebar() {
             <button type="button" className="btn btn-ghost" onClick={() => void signOut()}><IconLogout size={20} />Esci</button>
           </>
         ) : !session ? (
-          <button type="button" className="btn btn-violet" onClick={() => void signIn()}><IconLogin size={20} />Accedi</button>
+          <button type="button" className="btn btn-primary" onClick={() => void signIn()}><IconLogin size={20} />Accedi</button>
         ) : null}
       </div>
     </aside>
@@ -54,7 +54,7 @@ function MobileBar() {
   return (
     <header className="mobilebar">
       <Brand />
-      {!loading && !session && <button type="button" className="btn btn-violet" style={{ minHeight: 36, padding: '6px 14px' }} onClick={() => void signIn()}>Accedi</button>}
+      {!loading && !session && <button type="button" className="btn btn-primary" style={{ minHeight: 36, padding: '6px 14px' }} onClick={() => void signIn()}>Accedi</button>}
       {profile && <Avatar url={profile.avatar_url} name={profile.username} size={32} />}
     </header>
   );

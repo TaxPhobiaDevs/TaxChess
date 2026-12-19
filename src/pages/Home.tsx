@@ -8,9 +8,12 @@ import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useOpenSeeks, watchSeek } from '@/lib/seeks';
 import { CategoryIcon } from '@/ui/CategoryIcon';
+import { Sprite, type SpriteName } from '@/ui/Sprite';
 import { Avatar, Dialog, Spinner, useToast } from '@/ui/common';
 import { IconAdd, IconCheck, IconCopy, IconEye, IconLink, IconLogin, IconUsers } from '@/ui/icons';
 import { fetchLiveGames } from './live-games';
+
+const CATEGORY_SPRITE: Record<Category, SpriteName> = { bullet: 'high_voltage', blitz: 'fire', rapid: 'rocket', classical: 'hourglass_not_done' };
 
 type Mode = 'rated' | 'friendly';
 type Waiting = { control: TimeControl; seekId: string; link?: string } | null;
@@ -84,10 +87,17 @@ export default function Home() {
     <div className="page">
       {!loading && !session && (
       <section className="hero card">
-        <div className="hero-board" aria-hidden="true" />
+        <div>
         <h1>Una scacchiera, nessun pensiero.</h1>
         <p>Partite veloci, orologio preciso, analisi Stockfish gratis sul tuo dispositivo. Accedi con Discord e gioca.</p>
         <button type="button" className="btn btn-primary btn-lg" style={{ marginTop: 20 }} onClick={() => void signIn()}><IconLogin size={20} />Accedi con Discord</button>
+        </div>
+        <div className="hero-sprites" aria-hidden="true">
+          <Sprite name="chess_pawn" size={200} className="s1" />
+          <Sprite name="crown" size={120} className="s2" />
+          <Sprite name="trophy" size={110} className="s3" />
+          <Sprite name="fire" size={90} className="s4" />
+        </div>
       </section>
       )}
 
@@ -107,7 +117,7 @@ export default function Home() {
           </div>
           {PRESETS.map((group) => (
             <div key={group.category}>
-              <div className="cat-title"><CategoryIcon category={group.category} size={18} />{CATEGORY_LABEL[group.category]}
+              <div className="cat-title"><Sprite name={CATEGORY_SPRITE[group.category]} size={28} />{CATEGORY_LABEL[group.category]}
                 {profile && <span className="tnum" style={{ marginLeft: 'auto', textTransform: 'none', letterSpacing: 0 }}>{displayRating(profile.ratings[group.category] ?? INITIAL_RATING).value}</span>}
               </div>
               <div className="tiles">
@@ -157,7 +167,7 @@ export default function Home() {
           <section className="card panel" aria-labelledby="lobby-title">
             <h2 id="lobby-title"><IconUsers size={22} color="var(--violet-light)" />Sfide aperte</h2>
             {seeks === null ? <div className="empty"><Spinner /></div> : seeks.length === 0 ? (
-              <div className="empty"><p>Nessuno in attesa. Scegli un ritmo e sarai il primo.</p></div>
+              <div className="empty"><Sprite name="eyes" size={72} /><p>Nessuno in attesa. Scegli un ritmo e sarai il primo.</p></div>
             ) : (
               <div className="list">
                 {seeks.map((seek) => {
