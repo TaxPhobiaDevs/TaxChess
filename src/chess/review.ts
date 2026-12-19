@@ -71,13 +71,9 @@ function isSacrifice(after: Chess, move: Move): boolean {
   return [...targets].some((square) => exchangeGain(after, square) - won >= 2);
 }
 
-const FEW_MOVES = 10;
-
-/** Short games and openings say nothing, so only moves out of the book count. */
-function looksSuspicious(accuracy: number, ownMoves: number, engineMoves: number): boolean {
-  if (ownMoves < FEW_MOVES) return false;
-  return accuracy >= 97 || (accuracy >= 93 && engineMoves / ownMoves >= 0.85);
-}
+const SUSPICIOUS_ACCURACY = 97;
+/** Short games and openings say nothing, so this many moves out of the book are needed. */
+const MIN_OWN_MOVES = 10;
 
 /** `results[i]` is the search of the position after ply i (index 0 is the start). `uci[i]` is the move that leads to results[i + 1]. */
 export function reviewGame(uci: string[], results: SearchResult[], book: OpeningBook = {}): Review {
@@ -87,7 +83,6 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
   const accuracySums = { white: 0, black: 0 };
   const moves = { white: 0, black: 0 };
   const ownMoves = { white: 0, black: 0 };
-  const engineMoves = { white: 0, black: 0 };
   const chess = new Chess();
   let opening: string | null = null;
   let inBook = true;
@@ -122,7 +117,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
 
     let value: MoveClass;
     if (inBook) value = 'book';
-    else if ((isBest || loss < 2) && after >= 50 && (secondBest ?? 100) < 97 && isSacrifice(chess, move)) value = 'brilliant';
+    else if ((isBest || loss < 2) && after >= 50 && (secondBest ?? 0) < 97 && isSacrifice(chess, move)) value = 'brilliant';
     else if (isBest && !recaptures && secondBest !== null && before - secondBest >= 15) value = 'great';
     else if (isBest) value = 'best';
     // The opponent had just slipped and this move gives the gain back, without making things worse than they were.
@@ -138,10 +133,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     losses.push(loss);
     counts[color][value] += 1;
     moves[color] += 1;
-    if (!inBook) {
-      ownMoves[color] += 1;
-      if (isBest) engineMoves[color] += 1;
-    }
+    if (!inBook) ownMoves[color] += 1;
     accuracySums[color] += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
     previous = move;
   });
@@ -150,11 +142,9 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     white: moves.white ? accuracySums.white / moves.white : 100,
     black: moves.black ? accuracySums.black / moves.black : 100,
   };
+  const isSuspicious = (color: Color) => accuracy[color] >= SUSPICIOUS_ACCURACY && ownMoves[color] >= MIN_OWN_MOVES;
   return {
     classes, losses, counts, accuracy, opening,
-    suspicious: {
-      white: looksSuspicious(accuracy.white, ownMoves.white, engineMoves.white),
-      black: looksSuspicious(accuracy.black, ownMoves.black, engineMoves.black),
-    },
+    suspicious: { white: isSuspicious('white'), black: isSuspicious('black') },
   };
 }

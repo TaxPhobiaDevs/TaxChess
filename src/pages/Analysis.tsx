@@ -209,7 +209,7 @@ function Summary({ game, review }: { game: GameWithPlayers; review: Review | nul
   );
   return (
     <>
-      <div className="review-line players"><span>Giocatori</span>{(['white', 'black'] as const).map((color) => <div key={color}><Avatar url={game[color].avatar_url} name={game[color].username} size={46} /><small>{game[color].username}</small></div>)}</div>
+      <div className="review-line players"><span>Giocatori</span>{(['white', 'black'] as const).map((color) => <div key={color}><Avatar url={game[color].avatar_url} name={game[color].username} size={38} /><small>{game[color].username}</small></div>)}</div>
       <div className="review-line"><span>Precisione</span>{accuracy('white')}{accuracy('black')}</div>
       <div className="review-classes">
         {CLASS_ORDER.map((value) => (
@@ -224,7 +224,7 @@ function Summary({ game, review }: { game: GameWithPlayers; review: Review | nul
       <div className="review-opening"><span>Apertura</span><strong>{review ? review.opening ?? 'Fuori dal libro' : '…'}</strong></div>
       {explained && (
         <Dialog title="Precisione insolita" onClose={() => setExplained(null)}>
-          <p className="muted">{game[explained].username} ha giocato quasi sempre come il motore: {review?.accuracy[explained].toFixed(1)} di precisione. È un segnale, non una prova: in partite facili o molto teoriche può succedere a chiunque.</p>
+          <p className="muted">{game[explained].username} ha giocato molto vicino al motore: {review?.accuracy[explained].toFixed(1)} di precisione. È un segnale, non una prova: in partite facili o molto teoriche può succedere a chiunque.</p>
           <div className="dialog-actions"><button type="button" className="btn btn-primary" onClick={() => setExplained(null)}>Ho capito</button></div>
         </Dialog>
       )}
