@@ -1,0 +1,37 @@
+# TaxChess
+
+Scacchi online per la community TaxPhobia: partite con orologio, link condivisibili, spettatori, cronologia e analisi Stockfish nel browser.
+
+Licenza: GPL-3.0-or-later (vedi `LICENSE`). Il sorgente è pubblico perché usa componenti GPL: Chessground (scacchiera), Stockfish (motore) e alcuni set di pezzi. Le licenze dei pezzi sono in `public/pieces/LICENSES.md`.
+
+## Stack
+
+React 19, TypeScript, Vite, Vercel Functions, Supabase (stesso progetto di TaxCloud), `chess.js` per le regole, `@lichess-org/chessground` per la scacchiera, `@solar-icons/react` per le icone, `stockfish` 19 (WASM single-thread) per l'analisi.
+
+## Come funziona
+
+- **Login:** Discord OAuth tramite Supabase (PKCE). Gli utenti sono quelli di `auth.users`, gli stessi di TaxCloud. Il profilo scacchi vive in `chess_profiles`.
+- **Arbitro:** il server (`api/`) valida ogni mossa con `chess.js`, tiene l'orologio con l'ora del server e decide matto, patta, tempo scaduto e abbandono. I client non scrivono mai sulle partite.
+- **Tempo reale:** i client ascoltano la riga della partita con Supabase Realtime (con un polling leggero come rete di sicurezza). La mossa appare subito sulla propria scacchiera e viene poi confermata dal server.
+- **Orologio:** parte dopo la seconda mossa. Prima, 60 secondi per muovere poi la partita viene annullata. La caduta della bandierina la dichiara il server su richiesta di chiunque guardi.
+- **Link e spettatori:** `/game/<id>` è il link unico. Chi è uno dei due giocatori gioca, chiunque altro guarda in sola lettura.
+- **Sfide:** ricerca rapida per ritmo, oppure sfida privata con link (`/c/<id>`). Classificate (Glicko-2 separato per Bullet, Blitz, Rapid, Classica) o amichevoli.
+- **Analisi:** Stockfish gira nel browser. Il Lite (1,8 MB) è incluso nel sito e si salva in Cache Storage alla prima analisi; il Full (95 MB) si scarica dalle impostazioni da unpkg e resta nel browser.
+
+## Configurazione
+
+1. Applica `supabase/migrations/20261220000000_chess.sql` al progetto Supabase (solo tabelle `chess_*`, nessuna tabella di TaxCloud viene toccata).
+2. In Supabase, Authentication, URL Configuration: aggiungi l'URL del sito (e `http://localhost:5174`) a Site URL / Redirect URLs. Il provider Discord è già attivo per TaxCloud.
+3. In Realtime, controlla che `chess_games` e `chess_seeks` siano nella publication `supabase_realtime` (la migration li aggiunge).
+4. Variabili (vedi `.env.example`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (pubbliche) e `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (solo server, su Vercel).
+
+## Sviluppo
+
+```sh
+npm ci
+npm run dev      # http://localhost:5174, serve vercel dev per le API
+npm test         # orologio, Glicko-2, regole, revisione
+npm run build
+```
+
+Le API sono Vercel Functions: per provarle in locale usa `vercel dev`.
