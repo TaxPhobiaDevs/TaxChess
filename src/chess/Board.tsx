@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
+import { read } from '@lichess-org/chessground/fen';
 import type { Config } from '@lichess-org/chessground/config';
 import type { Key } from '@lichess-org/chessground/types';
 import type { Color } from '@shared/clock';
 import type { UserSettings } from '@shared/types';
+import { afterPremoves, castlingOf, premoveDests, withCastlingTargets, type BoardMove } from './board-moves';
 import { BoardMarks, squareCentre, type Mark } from './BoardMarks';
 import { ClassIcon } from './ClassIcon';
 import type { MoveClass } from './review';
@@ -47,6 +49,8 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
       animation: { enabled: true, duration: 200 },
       draggable: { enabled: true, showGhost: true, distance: 3 },
       highlight: { lastMove: true, check: true },
+      // Castling is completed by the next position, so the rook slides too.
+      autoCastle: false,
       // BoardMarks draws the arrows.
       drawable: { enabled: false, visible: false },
     });
@@ -54,57 +58,96 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
     return () => { api.destroy(); ground.current = null; };
   }, []);
 
-  const drawn = useDrawing(frame, ground, fen);
+  // Premoves wait here in order: the board shows the position after all of them, and each turn plays the first one.
+  const [queue, setQueue] = useState<BoardMove[]>([]);
+  /** Position the last move was sent from. Seeing it again means the move was refused, so the queue no longer holds. */
+  const sentFrom = useRef('');
+  const myTurn = playerColor !== null && playerColor === turn;
+  const premoving = playerColor !== null && !myTurn && settings.premoves;
+  const shownFen = useMemo(() => (queue.length ? afterPremoves(fen, queue) : fen), [fen, queue]);
+  const legal = useMemo(() => (myTurn && dests ? withCastlingTargets(dests, read(fen)) : new Map<string, string[]>()), [myTurn, dests, fen]);
+  const latest = useRef({ shownFen, legal, premoving, fen });
+  latest.current = { shownFen, legal, premoving, fen };
+
+  const cancelQueue = useCallback(() => {
+    if (!queue.length) return false;
+    setQueue([]);
+    return true;
+  }, [queue.length]);
+  const drawn = useDrawing(frame, ground, fen, cancelQueue);
   // Callers build this pair on every render: a plain string keeps a ticking clock from resetting the board.
   const lastMoveKeys = lastMove?.join(' ') ?? '';
+
+  const onUserMove = useRef((_move: BoardMove) => {});
+  onUserMove.current = (move) => {
+    const api = ground.current;
+    if (!api) return;
+    const now = latest.current;
+    const before = read(now.shownFen);
+    if (!now.premoving && !now.legal.get(move.from)?.includes(move.to)) {
+      // The position changed while the piece was being dropped.
+      api.set({ fen: now.shownFen });
+      return;
+    }
+    const castling = castlingOf(before, move);
+    if (castling) {
+      // Put the rook back where it was, so the next position makes it slide. A dragged king is already in place.
+      const pieces = new Map(before);
+      if (api.state.stats.dragged) {
+        pieces.set(castling.king.to as Key, pieces.get(castling.king.from as Key)!);
+        pieces.delete(castling.king.from as Key);
+      }
+      api.state.pieces = pieces;
+    }
+    const played = castling?.king ?? move;
+    if (now.premoving) { setQueue((current) => [...current, played]); return; }
+    if (before.get(move.from as Key)?.role === 'pawn' && /[18]$/.test(move.to) && !settingsRef.current.autoQueen) { setPromotion(played); return; }
+    sentFrom.current = now.fen;
+    onMoveRef.current(played.from, played.to, before.get(move.from as Key)?.role === 'pawn' && /[18]$/.test(move.to) ? 'q' : undefined);
+  };
 
   useEffect(() => {
     const api = ground.current;
     if (!api) return;
-    const myTurn = playerColor !== null && playerColor === turn;
+    if (queue.length && !premoving) {
+      const [next, ...rest] = queue;
+      if (myTurn && fen !== sentFrom.current && legal.get(next.from)?.includes(next.to)) {
+        const promotes = read(fen).get(next.from as Key)?.role === 'pawn' && /[18]$/.test(next.to);
+        sentFrom.current = fen;
+        setQueue(rest);
+        onMoveRef.current(next.from, next.to, promotes ? 'q' : undefined);
+      } else setQueue([]);
+      return;
+    }
+    const pieces = read(shownFen);
     const config: Config = {
-      fen,
+      fen: shownFen,
       orientation,
-      turnColor: turn,
-      check,
+      // While premoving the board believes it is the player's turn: the queue, not chessground, holds the moves.
+      turnColor: premoving ? playerColor : turn,
+      check: check && !queue.length,
       lastMove: (lastMoveKeys ? lastMoveKeys.split(' ') : undefined) as Key[] | undefined,
       coordinates: settings.coordinates,
       animation: { enabled: settings.animation !== 'off', duration: ANIMATION_MS[settings.animation] },
-      highlight: { lastMove: settings.highlights, check: true },
+      highlight: {
+        lastMove: settings.highlights, check: true,
+        custom: new Map(queue.flatMap(({ from, to }) => [[from, 'current-premove'], [to, 'current-premove']] as Array<[Key, string]>)),
+      },
+      // Never use viewOnly for spectators: a board flipped while view-only is rebuilt without mouse handlers and stays dead.
       movable: {
         free: false,
-        // Also set while waiting: chessground needs it to accept premoves. Never use viewOnly for spectators, because
-        // a board flipped while view-only is rebuilt without mouse handlers and stays dead.
-        color: playerColor ?? undefined,
-        dests: (myTurn && dests ? dests : new Map()) as Map<Key, Key[]>,
+        color: myTurn || premoving ? playerColor ?? undefined : undefined,
+        dests: (premoving ? premoveDests(api.state, pieces, playerColor) : legal) as Map<Key, Key[]>,
         showDests: settings.highlights,
-        events: {
-          after: (from, to, metadata) => {
-            const piece = api.state.pieces.get(to);
-            const lastRank = to[1] === '8' || to[1] === '1';
-            if (piece?.role === 'pawn' && lastRank) {
-              if (settingsRef.current.autoQueen || metadata.premove) onMoveRef.current(from, to, 'q');
-              else setPromotion({ from, to });
-              return;
-            }
-            onMoveRef.current(from, to);
-          },
-        },
+        events: { after: (from, to) => onUserMove.current({ from, to }) },
       },
-      premovable: {
-        enabled: settings.premoves && playerColor !== null,
-        showDests: settings.highlights,
-        events: {},
-      },
+      premovable: { enabled: false },
     };
     // chessground only builds the coordinates when it redraws from scratch, so set() alone never shows or hides them.
     const coordinatesChanged = api.state.coordinates !== settings.coordinates;
     api.set(config);
     if (coordinatesChanged) api.redrawAll();
-    // A premove set while waiting is played as soon as it becomes our turn.
-    if (myTurn) api.playPremove();
-    else if (playerColor === null || !settings.premoves) api.cancelPremove();
-  }, [fen, orientation, lastMoveKeys, check, dests, playerColor, turn, settings]);
+  }, [fen, shownFen, queue, orientation, lastMoveKeys, check, legal, playerColor, turn, myTurn, premoving, settings]);
 
   // If the position changes under an open promotion dialog (for example the game ends), drop it and resync.
   useEffect(() => { setPromotion(null); }, [fen]);
@@ -113,6 +156,7 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
     if (!promotion) return;
     const { from, to } = promotion;
     setPromotion(null);
+    sentFrom.current = fen;
     onMoveRef.current(from, to, role);
   };
 
@@ -125,7 +169,7 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
   const prefix = playerColor ?? orientation;
   const letters = { q: 'Q', r: 'R', b: 'B', n: 'N' } as const;
   return (
-    <div ref={frame} className={`board-frame ${settings.highlights ? '' : 'no-highlights'} ${playerColor ? '' : 'is-static'} ${badge ? `cls-${badge.value}` : ''}`} data-pieces={settings.pieceSet} data-theme={settings.boardTheme}>
+    <div ref={frame} className={`board-frame ${settings.highlights ? '' : 'no-highlights'} ${playerColor ? '' : 'is-static'} ${premoving ? 'is-premoving' : ''} ${badge ? `cls-${badge.value}` : ''}`} data-pieces={settings.pieceSet} data-theme={settings.boardTheme}>
       <div ref={host} style={{ width: '100%', height: '100%' }} />
       <BoardMarks marks={marks ? [...marks, ...drawn] : drawn} orientation={orientation} />
       {badge && <MoveBadge {...badge} orientation={orientation} />}

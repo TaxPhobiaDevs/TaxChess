@@ -30,7 +30,15 @@ export function PlayerStrip({ profile, category, rating, remaining, running, pie
       <div className="strip-info">
         <div className="strip-name"><span>{profile.username}</span><span className="muted tnum" title={CATEGORY_LABEL[category]}>{shown}</span></div>
         <div className="captured" aria-label={advantage > 0 ? `Vantaggio materiale +${advantage}` : undefined}>
-          {captured.map((role, index) => <img key={index} src={`/pieces/${pieceSet}/${capturedColor}${ROLE_LETTER[role]}.svg`} alt="" />)}
+          {captured.length > 0 && (
+            <span className="captured-tray">
+              {['p', 'n', 'b', 'r', 'q'].filter((role) => captured.includes(role)).map((role) => (
+                <span key={role} className="captured-group">
+                  {captured.filter((item) => item === role).map((_, index) => <img key={index} src={`/pieces/${pieceSet}/${capturedColor}${ROLE_LETTER[role]}.svg`} alt="" />)}
+                </span>
+              ))}
+            </span>
+          )}
           {advantage > 0 && <b>+{advantage}</b>}
         </div>
       </div>

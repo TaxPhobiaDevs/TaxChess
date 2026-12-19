@@ -6,7 +6,9 @@ interface Props {
   san: string[];
   current: number;
   onSelect: (ply: number) => void;
-  classes?: MoveClass[];
+  classes?: Array<MoveClass | undefined>;
+  /** Moves after this ply are the viewer's own and stand apart from the game. */
+  branchAt?: number;
 }
 
 /** Plain good moves stay quiet, so the ones worth a look stand out. */
@@ -18,7 +20,7 @@ export function MoveText({ san }: { san: string }) {
   return piece ? <span className="san" aria-label={san}><i className="figure" style={{ '--figure': `url(/pieces/cburnett/b${piece}.svg)` } as React.CSSProperties} />{san.slice(1)}</span> : <span className="san">{san}</span>;
 }
 
-export function MoveList({ san, current, onSelect, classes }: Props) {
+export function MoveList({ san, current, onSelect, classes, branchAt = Infinity }: Props) {
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Scroll the list only: scrollIntoView would also move the page on phones.
@@ -35,7 +37,7 @@ export function MoveList({ san, current, onSelect, classes }: Props) {
     const value = classes?.[ply - 1];
     const marked = value && !QUIET.includes(value);
     return (
-      <button type="button" className={`move ${marked ? `cls-${value}` : ''}`} aria-current={current === ply} onClick={() => onSelect(ply)}>
+      <button type="button" className={`move ${ply > branchAt ? 'is-own' : ''} ${marked ? `cls-${value}` : ''}`} aria-current={current === ply} onClick={() => onSelect(ply)}>
         {classes && <span className="move-mark">{marked && <ClassIcon value={value} />}</span>}<MoveText san={text} />
       </button>
     );
