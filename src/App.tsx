@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { NavLink, Route, Routes } from 'react-router';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { configured } from '@/lib/supabase';
 import { SettingsProvider } from '@/lib/settings';
 import { useServerTimeSync } from '@/lib/server-time';
 import { unlockAudio } from '@/lib/sound';
@@ -24,26 +25,37 @@ function Brand() {
   );
 }
 
-function Topbar() {
+function Sidebar() {
   const { profile, session, signIn, signOut, loading } = useAuth();
   return (
-    <header className="topbar">
+    <aside className="sidebar">
       <Brand />
       <nav className="nav" aria-label="Principale">
-        <NavLink to="/" end><IconGame size={18} />Gioca</NavLink>
-        <NavLink to="/history"><IconHistory size={18} />Cronologia</NavLink>
-        <NavLink to="/settings"><IconSettings size={18} />Impostazioni</NavLink>
+        <NavLink to="/" end><IconGame size={24} />Gioca</NavLink>
+        <NavLink to="/history"><IconHistory size={24} />Cronologia</NavLink>
+        <NavLink to="/settings"><IconSettings size={24} />Impostazioni</NavLink>
       </nav>
-      <div className="topbar-end">
+      <div className="sidebar-end">
         {loading ? null : profile ? (
           <>
-            <NavLink to={`/u/${profile.user_id}`} className="user-chip"><Avatar url={profile.avatar_url} name={profile.username} size={30} /><span>{profile.username}</span></NavLink>
-            <button type="button" className="btn btn-ghost btn-icon" onClick={() => void signOut()} aria-label="Esci"><IconLogout size={20} /></button>
+            <NavLink to={`/u/${profile.user_id}`} className="user-chip"><Avatar url={profile.avatar_url} name={profile.username} size={32} /><span>{profile.username}</span></NavLink>
+            <button type="button" className="btn btn-ghost" onClick={() => void signOut()}><IconLogout size={20} />Esci</button>
           </>
         ) : !session ? (
-          <button type="button" className="btn btn-violet" onClick={() => void signIn()}><IconLogin size={18} />Accedi con Discord</button>
+          <button type="button" className="btn btn-violet" onClick={() => void signIn()}><IconLogin size={20} />Accedi</button>
         ) : null}
       </div>
+    </aside>
+  );
+}
+
+function MobileBar() {
+  const { profile, session, signIn, loading } = useAuth();
+  return (
+    <header className="mobilebar">
+      <Brand />
+      {!loading && !session && <button type="button" className="btn btn-violet" style={{ minHeight: 36, padding: '6px 14px' }} onClick={() => void signIn()}>Accedi</button>}
+      {profile && <Avatar url={profile.avatar_url} name={profile.username} size={32} />}
     </header>
   );
 }
@@ -71,7 +83,9 @@ function Shell() {
   }, []);
   return (
     <div className="shell">
-      <Topbar />
+      <Sidebar />
+      <div className="main">
+      <MobileBar />
       <main>
         <Suspense fallback={<div className="page empty"><Spinner /></div>}>
           <Routes>
@@ -86,12 +100,24 @@ function Shell() {
           </Routes>
         </Suspense>
       </main>
+      </div>
       <TabBar />
     </div>
   );
 }
 
+function NotConfigured() {
+  return (
+    <div className="page empty" style={{ minHeight: '100dvh' }}>
+      <Brand />
+      <h1 className="page-title">Sito non configurato</h1>
+      <p>Mancano VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY. Aggiungile alle variabili d'ambiente e rifai il deploy.</p>
+    </div>
+  );
+}
+
 export default function App() {
+  if (!configured) return <NotConfigured />;
   return (
     <ToastProvider>
       <AuthProvider>
