@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Chess } from 'chess.js';
+import { MAX_DEPTH, MIN_DEPTH, type EngineKind } from '@shared/analysis';
 import { legalDests } from '@shared/game-rules';
 import type { UserSettings } from '@shared/types';
 import { Board } from '@/chess/Board';
-import { ENGINES, engineStorageAvailable, installEngine, isInstalled, removeEngine, type EngineKind } from '@/chess/engine';
+import { ENGINES, engineStorageAvailable, installEngine, isInstalled, removeEngine } from '@/chess/engine';
 import { BOARD_THEMES, PIECE_SETS } from '@/lib/appearance';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
@@ -185,7 +186,7 @@ function EnginePanel() {
           </div>
         </div>
       ))}
-      <Slider label="Profondità di analisi" value={settings.analysisDepth} min={10} max={24} format={String} onChange={(value) => update({ analysisDepth: value })} />
+      <Slider label="Profondità di analisi" value={settings.analysisDepth} min={MIN_DEPTH} max={MAX_DEPTH} format={String} onChange={(value) => update({ analysisDepth: value })} />
     </section>
   );
 }

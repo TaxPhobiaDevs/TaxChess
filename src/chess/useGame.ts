@@ -99,6 +99,7 @@ export function useGame(id: string, myId: string | null) {
     const turn: Color = current.ply % 2 === 0 ? 'white' : 'black';
     if (color !== turn) return;
     const uci = `${from}${to}${promotion ?? ''}`;
+    const moved = [...current.uci, uci];
     try {
       const chess = replay(current.uci);
       const played = chess.move({ from, to, promotion });
@@ -110,7 +111,7 @@ export function useGame(id: string, myId: string | null) {
       if (clock.ok) {
         setGame({
           ...current,
-          uci: [...current.uci, uci], san: [...current.san, played.san], fen: chess.fen(), ply: current.ply + 1,
+          uci: moved, san: [...current.san, played.san], fen: chess.fen(), ply: current.ply + 1,
           white_ms: clock.whiteMs, black_ms: clock.blackMs, turn_started_at: new Date(now).toISOString(), draw_offer_by: null,
         });
       }
@@ -121,7 +122,9 @@ export function useGame(id: string, myId: string | null) {
     try {
       await act('move', { uci });
     } catch {
-      // act() already resynced and recorded the error.
+      // act() recorded the error. Take the move back; if the server did play it, the refresh brings it in again.
+      setGame((latest) => (latest?.uci === moved ? current : latest));
+      void refresh();
     }
   }, [act, myId, refresh]);
 
