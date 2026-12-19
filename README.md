@@ -16,11 +16,12 @@ React 19, TypeScript, Vite, Vercel Functions, Supabase (stesso progetto di TaxCl
 - **Orologio:** parte dopo la seconda mossa. Prima, 60 secondi per muovere poi la partita viene annullata. La caduta della bandierina la dichiara il server su richiesta di chiunque guardi.
 - **Link e spettatori:** `/game/<id>` è il link unico. Chi è uno dei due giocatori gioca, chiunque altro guarda in sola lettura.
 - **Sfide:** ricerca rapida per ritmo, oppure sfida privata con link (`/c/<id>`). Classificate (Glicko-2 separato per Bullet, Blitz, Rapid, Classica) o amichevoli.
+- **Revisione condivisa:** la prima analisi di una partita viene salvata in `chess_analyses` e la vedono tutti. Il server tiene solo la più precisa (`analysisStrength` in `shared/analysis.ts`: profondità, più 4 per il motore Full); quella fatta con le proprie impostazioni resta nel browser. Le aperture vengono da lichess-org/chess-openings (CC0), rigenerabili con `scripts/build-openings.mjs`.
 - **Analisi:** Stockfish gira nel browser. Il Lite (1,8 MB) è incluso nel sito e si salva in Cache Storage alla prima analisi; il Full (95 MB) si scarica dalle impostazioni da unpkg e resta nel browser.
 
 ## Configurazione
 
-1. Applica `supabase/migrations/20261220000000_chess.sql` al progetto Supabase (solo tabelle `chess_*`, nessuna tabella di TaxCloud viene toccata).
+1. Applica in ordine i file di `supabase/migrations/` al progetto Supabase (solo tabelle `chess_*`, nessuna tabella di TaxCloud viene toccata).
 2. In Supabase, Authentication, URL Configuration: aggiungi l'URL del sito (e `http://localhost:5174`) a Site URL / Redirect URLs. Il provider Discord è già attivo per TaxCloud.
 3. In Realtime, controlla che `chess_games` e `chess_seeks` siano nella publication `supabase_realtime` (la migration li aggiunge).
 4. Variabili (vedi `.env.example`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (pubbliche, chiave `sb_publishable_...`) e `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (chiave `sb_secret_...`, solo server, su Vercel).

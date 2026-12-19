@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { categoryOf, isValidControl, type TimeControl } from '../shared/time-controls.js';
 import { INITIAL_RATING } from '../shared/glicko.js';
 import type { Profile, SeekRow } from '../shared/types.js';
+import { saveAnalysis } from './_lib/analyses.js';
 import { db, requirePlayer } from './_lib/auth.js';
 import { abort, claimFlag, createGame, drawAction, loadGame, playMove, rematch, resign } from './_lib/games.js';
 import { handleError, HttpError, json, method, segments } from './_lib/http.js';
@@ -144,6 +145,7 @@ async function gamesRoute(req: VercelRequest, res: VercelResponse, path: string[
       const { action: drawChoice } = z.object({ action: z.enum(['offer', 'accept', 'decline']) }).parse(req.body);
       return json(res, 200, { game: await drawAction(game, me.user_id, drawChoice) });
     }
+    case 'analysis': return json(res, 200, { saved: await saveAnalysis(game, me.user_id, req.body) });
     case 'rematch': return json(res, 200, { game: await rematch(game, me) });
     default: throw new HttpError(404, 'Endpoint non trovato.', 'not_found');
   }

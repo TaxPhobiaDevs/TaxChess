@@ -1,6 +1,5 @@
 import { Chess } from 'chess.js';
-
-export type EngineKind = 'lite' | 'full';
+import { PV_LENGTH, type EngineKind, type EngineLine, type SearchResult } from '@shared/analysis';
 
 interface EngineFiles { label: string; js: string; wasm: string; size: number; megabytes: string }
 
@@ -51,13 +50,6 @@ export async function installEngine(kind: EngineKind, onProgress: (fraction: num
 export async function removeEngine(kind: EngineKind): Promise<void> {
   await (await cache()).delete(ENGINES[kind].wasm);
 }
-
-/** Evaluation from White's point of view. */
-export interface Score { cp?: number; mate?: number }
-
-export interface EngineLine { multipv: number; depth: number; score: Score; pv: string[] }
-
-export interface SearchResult { best: string | null; lines: EngineLine[] }
 
 export class Engine {
   private worker: Worker;
@@ -120,7 +112,7 @@ export class Engine {
           const index = at('multipv') >= 0 ? Number(tokens[at('multipv') + 1]) : 1;
           const kind = tokens[at('score') + 1];
           const value = Number(tokens[at('score') + 2]) * (whiteToMove ? 1 : -1);
-          lines.set(index, { multipv: index, depth, score: kind === 'mate' ? { mate: value } : { cp: value }, pv: tokens.slice(at('pv') + 1) });
+          lines.set(index, { multipv: index, depth, score: kind === 'mate' ? { mate: value } : { cp: value }, pv: tokens.slice(at('pv') + 1, at('pv') + 1 + PV_LENGTH) });
         } else if (text.startsWith('bestmove')) {
           this.listeners.delete(listener);
           const best = text.split(' ')[1];

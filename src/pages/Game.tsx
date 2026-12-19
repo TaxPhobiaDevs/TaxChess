@@ -23,8 +23,10 @@ import { CategoryIcon } from '@/ui/CategoryIcon';
 
 export default function GamePage() {
   const { id = '' } = useParams();
-  const { profile } = useAuth();
-  const { game, state, connected, error, move, act, clearError } = useGame(id, profile?.user_id ?? null);
+  const { session } = useAuth();
+  // The session is enough to know who is playing: waiting for the profile would leave the board locked if that request fails.
+  const myId = session?.user.id ?? null;
+  const { game, state, connected, error, move, act, clearError } = useGame(id, myId);
   useDocumentTitle('Partita · TaxChess');
 
   if (state === 'loading') return <div className="page empty"><Spinner /></div>;
@@ -32,7 +34,7 @@ export default function GamePage() {
     <div className="page empty"><Scene name="lost" /><h1 className="page-title">Partita non trovata</h1><p>Il link potrebbe essere sbagliato.</p><Link className="btn btn-primary" to="/">Torna alla lobby</Link></div>
   );
   if (state === 'error' || !game) return <div className="page empty"><Scene name="loss" /><p>Non riesco a caricare la partita. Controlla la connessione.</p><button type="button" className="btn" onClick={() => window.location.reload()}>Riprova</button></div>;
-  return <GameView game={game} myId={profile?.user_id ?? null} connected={connected} error={error} clearError={clearError} move={move} act={act} />;
+  return <GameView game={game} myId={myId} connected={connected} error={error} clearError={clearError} move={move} act={act} />;
 }
 
 interface ViewProps {

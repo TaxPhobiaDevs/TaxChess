@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reviewGame, winPercent } from '../src/chess/review.js';
-import type { SearchResult } from '../src/chess/engine.js';
+import { analysisStrength, ENGINE_VERSION, type SearchResult } from './analysis.js';
 
 const result = (cp: number, best: string | null = null): SearchResult => ({ best, lines: [{ multipv: 1, depth: 10, score: { cp }, pv: [] }] });
 
@@ -19,5 +19,29 @@ describe('review', () => {
   it('does not punish a move that keeps the evaluation', () => {
     const review = reviewGame(['e2e4'], [result(30, 'd2d4'), result(28)]);
     expect(review.classes).toEqual(['excellent']);
+  });
+  it('tells a missed chance from a mistake', () => {
+    // Black blunders with f6 and g5, White ignores the mate on h5.
+    const uci = ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'a2a3'];
+    const review = reviewGame(uci, [result(30), result(30), result(90), result(90), { best: 'd1h5', lines: [{ multipv: 1, depth: 10, score: { mate: 1 }, pv: [] }] }, result(90)]);
+    expect(review.classes.slice(3)).toEqual(['blunder', 'miss']);
+  });
+  it('calls a sound piece sacrifice brilliant', () => {
+    // Legal's mate: Nxe5 leaves the queen on d1 to the bishop.
+    const uci = ['e2e4', 'e7e5', 'g1f3', 'd7d6', 'f1c4', 'c8g4', 'b1c3', 'g7g6', 'f3e5'];
+    const review = reviewGame(uci, [...uci.slice(0, 8).map(() => result(60)), result(200, 'f3e5'), result(200)]);
+    expect(review.classes.at(-1)).toBe('brilliant');
+  });
+  it('flags engine-like play only with enough moves out of the book', () => {
+    const shuffle = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
+    const game = (rounds: number) => Array.from({ length: rounds }, () => shuffle).flat();
+    const flat = (uci: string[]) => [...uci, null].map((best) => result(0, best));
+    expect(reviewGame(game(5), flat(game(5))).suspicious).toEqual({ white: true, black: true });
+    expect(reviewGame(game(4), flat(game(4))).suspicious).toEqual({ white: false, black: false });
+  });
+  it('ranks analyses by depth, with a bonus for the full engine', () => {
+    const strength = (engine: 'lite' | 'full', depth: number) => analysisStrength({ engine, depth, version: ENGINE_VERSION });
+    expect(strength('full', 20)).toBeGreaterThan(strength('lite', 22));
+    expect(strength('lite', 24)).toBeGreaterThan(strength('full', 12));
   });
 });
