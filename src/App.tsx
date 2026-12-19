@@ -111,7 +111,7 @@ function NotConfigured() {
     <div className="page empty" style={{ minHeight: '100dvh' }}>
       <Brand />
       <h1 className="page-title">Sito non configurato</h1>
-      <p>Mancano VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY. Aggiungile alle variabili d'ambiente e rifai il deploy.</p>
+      <p>Mancano VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY. Aggiungile alle variabili d'ambiente e rifai il deploy.</p>
     </div>
   );
 }

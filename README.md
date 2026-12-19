@@ -23,7 +23,7 @@ React 19, TypeScript, Vite, Vercel Functions, Supabase (stesso progetto di TaxCl
 1. Applica `supabase/migrations/20261220000000_chess.sql` al progetto Supabase (solo tabelle `chess_*`, nessuna tabella di TaxCloud viene toccata).
 2. In Supabase, Authentication, URL Configuration: aggiungi l'URL del sito (e `http://localhost:5174`) a Site URL / Redirect URLs. Il provider Discord è già attivo per TaxCloud.
 3. In Realtime, controlla che `chess_games` e `chess_seeks` siano nella publication `supabase_realtime` (la migration li aggiunge).
-4. Variabili (vedi `.env.example`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (pubbliche) e `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (solo server, su Vercel).
+4. Variabili (vedi `.env.example`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (pubbliche, chiave `sb_publishable_...`) e `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (chiave `sb_secret_...`, solo server, su Vercel).
 
 ## Sviluppo
 
