@@ -219,9 +219,9 @@ function EvalGraph({ results, total, index, onSelect }: { results: SearchResult[
   };
   return (
     <svg className="graph" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" onPointerDown={pick} role="img" aria-label="Grafico della valutazione">
-      <rect width={width} height={height} fill="#17160f" />
-      <path d={area} fill="#fbf6e6" />
-      <line x1="0" x2={width} y1={height / 2} y2={height / 2} stroke="#8d866b" strokeWidth="0.3" opacity="0.7" />
+      <rect width={width} height={height} fill="#151515" />
+      <path d={area} fill="#fafafa" />
+      <line x1="0" x2={width} y1={height / 2} y2={height / 2} stroke="#737373" strokeWidth="0.3" opacity="0.7" />
       <line x1={index * step} x2={index * step} y1="0" y2={height} stroke="#f9c82f" strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
     </svg>
   );
