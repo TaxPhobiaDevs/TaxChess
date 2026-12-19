@@ -31,8 +31,8 @@ export function MoveList({ san, current, onSelect, classes }: Props) {
     }
   }
   return (
-    <div className="moves card" ref={container} role="list" aria-label="Mosse">
-      {san.length === 0 ? <p className="muted" style={{ gridColumn: '1 / -1', padding: 10 }}>Nessuna mossa</p> : rows}
+    <div className="moves" ref={container} role="list" aria-label="Mosse">
+      {san.length === 0 ? <p className="muted">Nessuna mossa</p> : rows}
     </div>
   );
 }

@@ -1,0 +1,123 @@
+/* Sprite scenes. Every length is a multiple of --t, the tile size. Only transform and opacity are animated. */
+.sprite { position: relative; display: block; width: var(--t); height: var(--t); flex: none; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.sprite img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sprite img:nth-child(1):not(:last-child) { animation: frame-a var(--beat, 0.36s) step-end infinite; }
+.sprite img:nth-child(2) { opacity: 0; animation: frame-b var(--beat, 0.36s) step-end infinite; }
+.sprite.fast { --beat: 0.16s; }
+.sprite.slow { --beat: 0.8s; }
+.sprite.small { transform: scale(0.7); transform-origin: 50% 100%; }
+.sprite.flip { transform: scaleX(-1); }
+.sprite.small.flip { transform: scale(-0.7, 0.7); }
+.sprite.spin { animation: coin-spin 1.8s ease-in-out infinite; }
+.mirror { display: block; transform: scaleX(-1); }
+@keyframes frame-a { 50% { opacity: 0; } }
+@keyframes frame-b { 50% { opacity: 1; } }
+@keyframes coin-spin { 50% { transform: scaleX(0.14); } }
+
+.scene { position: relative; flex: none; width: calc(var(--t) * var(--tiles)); height: calc(var(--t) * (var(--h) + 0.66)); margin: 0 auto; }
+.scene-ground { position: absolute; left: 0; top: calc(var(--t) * var(--h)); display: flex; }
+/* Tiles overlap by a hair so no seam shows at fractional pixel sizes. */
+.scene-ground .sprite + .sprite { margin-left: -0.5px; }
+.actor { position: absolute; left: calc(var(--t) * var(--x, 0)); bottom: calc(var(--t) * (0.63 + var(--y, 0))); width: var(--t); height: var(--t); transform-origin: 50% 100%; }
+
+.in-air { position: absolute; inset: 0; opacity: 0; }
+
+.patrol { animation: patrol var(--time) linear infinite; }
+@keyframes patrol {
+  0% { transform: translateX(0) scaleX(1); }
+  46% { transform: translateX(calc(var(--t) * var(--range))) scaleX(1); }
+  50% { transform: translateX(calc(var(--t) * var(--range))) scaleX(-1); }
+  96% { transform: translateX(0) scaleX(-1); }
+  100% { transform: translateX(0) scaleX(1); }
+}
+.float { animation: float 2.4s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(calc(var(--t) * -0.12)); } }
+.breathe { animation: breathe 2.6s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.04, 0.94); } }
+.late { animation-delay: -0.9s; }
+
+.glance { animation: glance 3.6s step-end infinite; }
+@keyframes glance { 30% { transform: scaleX(-1); } 55% { transform: none; } 70% { transform: scaleX(-1); } 85% { transform: none; } }
+
+.buzz { animation: buzz 6s ease-in-out infinite; }
+@keyframes buzz {
+  25% { transform: translate(calc(var(--t) * -1.1), calc(var(--t) * -0.15)); }
+  45% { transform: translate(calc(var(--t) * -1.7), calc(var(--t) * 0.1)); }
+  50% { transform: translate(calc(var(--t) * -1.7), calc(var(--t) * 0.1)) scaleX(-1); }
+  75% { transform: translate(calc(var(--t) * -0.3), calc(var(--t) * -0.2)) scaleX(-1); }
+  95% { transform: translate(0, 0) scaleX(-1); }
+}
+
+/* Jump: squash, take off, hang, land, squash. The pose swaps exactly while airborne. */
+.jump { --jt: 1.9s; animation: jump var(--jt) infinite; }
+.jump.quick { --jt: 1.1s; }
+.jump .on-ground { animation: hide-in-air var(--jt) step-end infinite; }
+.jump .in-air { animation: show-in-air var(--jt) step-end infinite; }
+.jump.late { animation-delay: calc(var(--jt) / -2); }
+.jump.late .on-ground, .jump.late .in-air { animation-delay: calc(var(--jt) / -2); }
+@keyframes jump {
+  0%, 30% { transform: none; animation-timing-function: ease-out; }
+  40% { transform: scale(1.12, 0.82); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  62% { transform: translateY(calc(var(--t) * -0.62)) scale(0.95, 1.06); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  82% { transform: translateY(0); animation-timing-function: ease-out; }
+  88% { transform: scale(1.14, 0.84); animation-timing-function: ease-out; }
+  100% { transform: none; }
+}
+@keyframes hide-in-air { 43% { opacity: 0; } 82% { opacity: 1; } }
+@keyframes show-in-air { 43% { opacity: 1; } 82% { opacity: 0; } }
+
+/* The frog art faces left: two hops right (mirrored), two hops back. */
+.hop { animation: hop 6s infinite; }
+.hop .on-ground { animation: hop-ground 6s step-end infinite; }
+.hop .in-air { animation: hop-air 6s step-end infinite; }
+@keyframes hop {
+  0%, 12% { transform: translateX(0) scaleX(-1); animation-timing-function: ease-out; }
+  18% { transform: translate(calc(var(--t) * 0.7), calc(var(--t) * -0.55)) scaleX(-1); animation-timing-function: ease-in; }
+  24%, 32% { transform: translateX(calc(var(--t) * 1.4)) scaleX(-1); animation-timing-function: ease-out; }
+  38% { transform: translate(calc(var(--t) * 2.1), calc(var(--t) * -0.55)) scaleX(-1); animation-timing-function: ease-in; }
+  44%, 54% { transform: translateX(calc(var(--t) * 2.8)) scaleX(-1); }
+  56%, 62% { transform: translateX(calc(var(--t) * 2.8)) scaleX(1); animation-timing-function: ease-out; }
+  68% { transform: translate(calc(var(--t) * 2.1), calc(var(--t) * -0.55)); animation-timing-function: ease-in; }
+  74%, 82% { transform: translateX(calc(var(--t) * 1.4)); animation-timing-function: ease-out; }
+  88% { transform: translate(calc(var(--t) * 0.7), calc(var(--t) * -0.55)); animation-timing-function: ease-in; }
+  94%, 98% { transform: translateX(0) scaleX(1); }
+  100% { transform: translateX(0) scaleX(-1); }
+}
+@keyframes hop-ground { 12% { opacity: 0; } 24% { opacity: 1; } 32% { opacity: 0; } 44% { opacity: 1; } 62% { opacity: 0; } 74% { opacity: 1; } 82% { opacity: 0; } 94% { opacity: 1; } }
+@keyframes hop-air { 12% { opacity: 1; } 24% { opacity: 0; } 32% { opacity: 1; } 44% { opacity: 0; } 62% { opacity: 1; } 74% { opacity: 0; } 82% { opacity: 1; } 94% { opacity: 0; } }
+
+.zzz { position: absolute; left: calc(var(--t) * var(--x)); bottom: calc(var(--t) * 1.35); font-weight: 900; color: var(--muted); }
+.zzz i { position: absolute; font-style: normal; font-size: calc(var(--t) * 0.28); line-height: 1; opacity: 0; animation: zzz 3.6s ease-out infinite; }
+.zzz i:nth-child(2) { animation-delay: 1.2s; }
+.zzz i:nth-child(3) { animation-delay: 2.4s; }
+@keyframes zzz { 0% { opacity: 0; transform: scale(0.5); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--t) * -0.3), calc(var(--t) * -0.6)) scale(1.1); } }
+
+/* Runner: the ground slides by one tile per loop, the snail arrives exactly when the hero is in the air. */
+.runner { width: 100%; overflow: hidden; container-type: inline-size; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent); }
+.runner .scene-ground { animation: ground-run 0.75s linear infinite; }
+.runner .scene-ground .sprite + .sprite { margin-left: 0; }
+.runner .obstacle { left: 0; animation: obstacle 3.6s linear infinite; }
+.runner .runner-hero { left: calc(50cqw - var(--t) * 0.5); animation: runner-jump 3.6s infinite; }
+.runner .on-ground { --beat: 0.24s; animation: runner-ground 3.6s step-end infinite; }
+.runner .in-air { animation: runner-air 3.6s step-end infinite; }
+@keyframes ground-run { to { transform: translateX(calc(var(--t) * -1)); } }
+@keyframes obstacle { from { transform: translateX(100cqw); } to { transform: translateX(calc(var(--t) * -1)); } }
+@keyframes runner-jump {
+  0%, 36% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  51% { transform: translateY(calc(var(--t) * -0.95)); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
+  66% { transform: none; animation-timing-function: ease-out; }
+  69% { transform: scale(1.12, 0.86); }
+  74%, 100% { transform: none; }
+}
+@keyframes runner-ground { 36% { opacity: 0; } 66% { opacity: 1; } }
+@keyframes runner-air { 36% { opacity: 1; } 66% { opacity: 0; } }
+
+.stroller { container-type: inline-size; height: calc(var(--t) * 0.96); overflow: hidden; pointer-events: none; }
+.stroll { display: block; width: var(--t); animation: stroll var(--time) linear infinite; }
+@keyframes stroll {
+  0% { transform: translateX(0) scaleX(1); }
+  47% { transform: translateX(calc(100cqw - var(--t))) scaleX(1); }
+  50% { transform: translateX(calc(100cqw - var(--t))) scaleX(-1); }
+  97% { transform: translateX(0) scaleX(-1); }
+  100% { transform: translateX(0) scaleX(1); }
+}

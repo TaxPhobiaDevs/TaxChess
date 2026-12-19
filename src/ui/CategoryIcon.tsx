@@ -5,5 +5,5 @@ const ICONS = { bullet: IconBullet, blitz: IconBlitz, rapid: IconRapid, classica
 
 export function CategoryIcon({ category, size = 20 }: { category: Category; size?: number }) {
   const Icon = ICONS[category];
-  return <Icon size={size} color="var(--violet-light)" />;
+  return <Icon size={size} color="var(--yellow)" />;
 }

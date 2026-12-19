@@ -14,7 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
     "@lichess-org/chessground": "^10.1.1",
     "@solar-icons/react": "^2.8.0",
     "@supabase/supabase-js": "^2.120.1",
