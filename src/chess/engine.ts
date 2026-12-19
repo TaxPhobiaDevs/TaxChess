@@ -9,6 +9,9 @@ export const ENGINES: Record<EngineKind, EngineFiles> = {
   full: { label: 'Stockfish 19 Full', js: '/engines/stockfish-19-single.js', wasm: 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.wasm', size: 99_169_054, megabytes: '95 MB' },
 };
 
+/** Shallower evaluations jump around too much to be shown. */
+const LIVE_MIN_DEPTH = 6;
+
 const CACHE_NAME = 'taxchess-engines-v1';
 
 async function cache() {
@@ -49,6 +52,17 @@ export async function installEngine(kind: EngineKind, onProgress: (fraction: num
 
 export async function removeEngine(kind: EngineKind): Promise<void> {
   await (await cache()).delete(ENGINES[kind].wasm);
+}
+
+/** The result of a finished position, which the engine cannot search. */
+export function terminalResult(fen: string): SearchResult | null {
+  const chess = new Chess(fen);
+  if (chess.isCheckmate()) {
+    const loserIsWhite = chess.turn() === 'w';
+    return { best: null, lines: [{ multipv: 1, depth: 0, score: { cp: loserIsWhite ? -10_000 : 10_000 }, pv: [] }] };
+  }
+  if (chess.isDraw()) return { best: null, lines: [{ multipv: 1, depth: 0, score: { cp: 0 }, pv: [] }] };
+  return null;
 }
 
 export class Engine {
@@ -99,11 +113,13 @@ export class Engine {
   }
 
   /** Searches one position. The score is always from White's point of view. */
-  search(fen: string, options: { depth: number; multipv?: number }): Promise<SearchResult> {
+  search(fen: string, options: { depth: number; multipv?: number; onUpdate?: (result: SearchResult) => void }): Promise<SearchResult> {
     const multipv = options.multipv ?? 1;
     const whiteToMove = new Chess(fen).turn() === 'w';
     return new Promise((resolve) => {
       const lines = new Map<number, EngineLine>();
+      const sorted = () => [...lines.values()].sort((a, b) => a.multipv - b.multipv);
+      let reportedDepth = LIVE_MIN_DEPTH - 1;
       const listener = (text: string) => {
         if (text.startsWith('info ') && text.includes(' score ') && text.includes(' pv ')) {
           const tokens = text.split(' ');
@@ -113,10 +129,15 @@ export class Engine {
           const kind = tokens[at('score') + 1];
           const value = Number(tokens[at('score') + 2]) * (whiteToMove ? 1 : -1);
           lines.set(index, { multipv: index, depth, score: kind === 'mate' ? { mate: value } : { cp: value }, pv: tokens.slice(at('pv') + 1, at('pv') + 1 + PV_LENGTH) });
+          // Once per depth is enough to follow the search.
+          if (options.onUpdate && depth > reportedDepth) {
+            reportedDepth = depth;
+            options.onUpdate({ best: lines.get(1)?.pv[0] ?? null, lines: sorted() });
+          }
         } else if (text.startsWith('bestmove')) {
           this.listeners.delete(listener);
           const best = text.split(' ')[1];
-          resolve({ best: best && best !== '(none)' ? best : null, lines: [...lines.values()].sort((a, b) => a.multipv - b.multipv) });
+          resolve({ best: best && best !== '(none)' ? best : null, lines: sorted() });
         }
       };
       this.listeners.add(listener);

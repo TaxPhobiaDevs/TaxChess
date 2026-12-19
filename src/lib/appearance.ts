@@ -19,7 +19,7 @@ export const BOARD_THEMES: BoardTheme[] = [
   { id: 'wood', name: 'Legno', light: '#f0d9b5', dark: '#b58863' },
   { id: 'slate', name: 'Ardesia', light: '#c9d1d9', dark: '#5b6b7d' },
   { id: 'ice', name: 'Ghiaccio', light: '#e6eef5', dark: '#7da2c0' },
-  { id: 'rose', name: 'Rosa', light: '#f5dbe0', dark: '#c0728a' },
+  { id: 'mono', name: 'Bianco e nero', light: '#ffffff', dark: '#000000' },
   { id: 'violet', name: 'Viola', light: '#d9cdf0', dark: '#5c4b8a' },
   { id: 'night', name: 'Notte', light: '#4b4f5c', dark: '#2a2d37' },
 ];

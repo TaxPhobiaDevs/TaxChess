@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
+import { legalDests } from '@shared/game-rules';
 import { Link, useParams } from 'react-router';
 import type { EngineSetup, SearchResult } from '@shared/analysis';
 import type { Color } from '@shared/clock';
@@ -16,9 +17,11 @@ import { useAnalysis } from '@/chess/useAnalysis';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
+import { LIVE_LINES, useLiveEngine } from '@/chess/useLiveEngine';
+import { play } from '@/lib/sound';
 import { Avatar, Dialog, Spinner } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
-import { IconFirst, IconFlip, IconLast, IconNext, IconPause, IconPlay, IconPrev, IconRefresh, IconSuspicious } from '@/ui/icons';
+import { IconFirst, IconFlip, IconLast, IconNext, IconPause, IconPlay, IconPrev, IconRefresh, IconRestart, IconStar, IconSuspicious } from '@/ui/icons';
 
 const NO_RESULTS: SearchResult[] = [];
 const AUTOPLAY_MS = 1100;
@@ -43,6 +46,20 @@ function sanOf(fen: string, uci: string): string {
   return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
 }
 
+function sanLine(fen: string, pv: string[]): string {
+  const chess = new Chess(fen);
+  return pv.map((uci) => chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san).join(' ');
+}
+
+/** The viewer's own moves, starting from a position of the game. */
+interface Branch {
+  /** The whole move list: the game up to `base`, then the new moves. */
+  uci: string[];
+  base: number;
+  /** Position of the game to show again on "Riprendi". */
+  returnTo: number;
+}
+
 const describe = ({ engine, depth }: EngineSetup) => `${ENGINES[engine].label}, profondità ${depth}`;
 
 export default function Analysis() {
@@ -57,11 +74,28 @@ export default function Analysis() {
   const [flipped, setFlipped] = useState(false);
   const [playing, setPlaying] = useState(false);
 
-  const positions = useMemo(() => (game ? buildPositions(game.uci) : []), [game]);
+  const [branch, setBranch] = useState<Branch | null>(null);
+
+  const uci = branch?.uci ?? game?.uci;
+  const positions = useMemo(() => (uci ? buildPositions(uci) : []), [uci]);
   const last = Math.max(0, positions.length - 1);
   const review = useMemo(() => (game && shown && book ? reviewGame(game.uci, shown.results, book) : null), [game, shown, book]);
 
-  useEffect(() => { setView('summary'); setIndex(0); setPlaying(false); setFlipped(false); }, [id]);
+  const onBranch = branch !== null && index > branch.base;
+  const live = useLiveEngine(onBranch ? positions[index]?.fen ?? null : null, settings.engine, settings.analysisDepth);
+  const branchResults = useMemo(() => (branch
+    ? positions.map(({ fen }, i): SearchResult | undefined => (i <= branch.base ? shown?.results[i] : live.results[fen])) : null), [branch, positions, shown, live.results]);
+  const branchReview = useMemo(() => {
+    if (!branch || !branchResults || !book) return undefined;
+    // A move can be judged only once the positions before and after it are evaluated.
+    const { classes, opening } = reviewGame(branch.uci, branchResults.map((result) => result ?? { best: null, lines: [] }), book);
+    return { opening, classes: classes.map((value, i) => (branchResults[i] && branchResults[i + 1] ? value : undefined)) };
+  }, [branch, branchResults, book]);
+
+  const fenHere = positions[index]?.fen;
+  const dests = useMemo(() => (fenHere ? legalDests(new Chess(fenHere)) : null), [fenHere]);
+
+  useEffect(() => { setView('summary'); setIndex(0); setPlaying(false); setFlipped(false); setBranch(null); }, [id]);
 
   const go = (next: number) => { setPlaying(false); setIndex(Math.min(last, Math.max(0, next))); };
   useEffect(() => {
@@ -92,16 +126,43 @@ export default function Analysis() {
   if (!supported && !shown) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Browser non supportato</h1><p>Nessuno ha ancora analizzato questa partita e questo browser non può farlo: servono WebAssembly e Cache Storage.</p></div>;
 
   // A first analysis fills the page while it runs; a repeated one leaves the current one on screen until it is done.
-  const results = shown?.results ?? (run?.step === 'analysing' ? run.results : NO_RESULTS);
+  const gameResults = shown?.results ?? (run?.step === 'analysing' ? run.results : NO_RESULTS);
+  const results: Array<SearchResult | undefined> = branchResults ?? gameResults;
+  const { classes, opening } = (branch ? branchReview : review) ?? {};
   const line = results[index]?.lines[0];
   const winWhite = line ? winPercent(line.score) : 50;
   const iAmBlack = session?.user.id === game.black_id;
   const orientation: Color = iAmBlack !== flipped ? 'black' : 'white';
   const position = positions[index];
   const chessHere = new Chess(position.fen);
-  const value = index > 0 ? review?.classes[index - 1] : undefined;
-  const better = value && IMPROVABLE.includes(value) ? results[index - 1]?.best ?? null : null;
-  const marks: Mark[] = better ? [{ orig: better.slice(0, 2), dest: better.slice(2, 4), color: 'best' }] : [];
+  const value = index > 0 ? classes?.[index - 1] : undefined;
+  const bestBefore = index > 0 ? results[index - 1]?.best ?? null : null;
+  const missedBest = bestBefore && bestBefore !== position.move?.uci ? bestBefore : null;
+  const better = value && IMPROVABLE.includes(value) ? missedBest : null;
+  // On the viewer's own moves the arrow points at what to play next, in the game at what was missed.
+  const next = results[index]?.best;
+  const marks: Mark[] = onBranch ? (next ? [{ orig: next.slice(0, 2), dest: next.slice(2, 4), color: 'best' }] : []) : better ? [{ orig: better.slice(0, 2), dest: better.slice(2, 4), color: 'best' }] : [];
+  const turn: Color = chessHere.turn() === 'w' ? 'white' : 'black';
+
+  /** Plays `move` from the position after ply `from`, leaving the game if it differs. */
+  const playFrom = (from: number, move: string, returnTo: number) => {
+    const current = branch?.uci ?? game.uci;
+    setPlaying(false);
+    setView('moves');
+    setIndex(from + 1);
+    if (current[from] === move) return;
+    setBranch({ uci: [...current.slice(0, from), move], base: Math.min(branch?.base ?? from, from), returnTo: branch?.returnTo ?? returnTo });
+  };
+  const onMove = (from: string, to: string, promotion?: string) => {
+    const played = new Chess(position.fen).move({ from, to, promotion });
+    void play(played.captured ? 'Capture' : 'Move', settings.sound, settings.volume);
+    playFrom(index, `${from}${to}${promotion ?? ''}`, index);
+  };
+  const resume = () => {
+    if (!branch) return;
+    setIndex(branch.returnTo);
+    setBranch(null);
+  };
   const top: Color = orientation === 'white' ? 'black' : 'white';
 
   const name = (color: Color) => (
@@ -119,8 +180,8 @@ export default function Analysis() {
         {name(top)}
         <Board
           fen={position.fen} orientation={orientation} lastMove={position.move ? [position.move.from, position.move.to] : null}
-          check={chessHere.inCheck()} dests={null} playerColor={null} turn={chessHere.turn() === 'w' ? 'white' : 'black'}
-          settings={settings} onMove={() => undefined} marks={marks} badge={value && position.move ? { square: position.move.to, value } : null}
+          check={chessHere.inCheck()} dests={dests} playerColor={turn} turn={turn}
+          settings={settings} onMove={onMove} marks={marks} badge={value && position.move ? { square: position.move.to, value } : null}
         />
         {name(orientation)}
       </section>
@@ -128,7 +189,7 @@ export default function Analysis() {
       <aside className="side">
         <div className="side-head review-head">
           <div className="review-title">
-            {view === 'moves' && <button type="button" className="btn btn-icon" onClick={() => setView('summary')} aria-label="Torna al riepilogo"><IconPrev size={20} /></button>}
+            {view === 'moves' && <button type="button" className="btn btn-icon" onClick={() => { resume(); setView('summary'); }} aria-label="Torna al riepilogo"><IconPrev size={20} /></button>}
             <h1>Revisione partita</h1>
             <div className="seg" role="radiogroup" aria-label="Quale analisi vedere">
               <button type="button" role="radio" aria-checked={Boolean(shared) && source === 'shared'} disabled={!shared} title="La più precisa fatta finora da chiunque" onClick={() => setSource('shared')}>Migliore</button>
@@ -146,7 +207,7 @@ export default function Analysis() {
         {view === 'summary' ? (
           <>
             <div className="side-body summary">
-              <EvalGraph results={results} total={positions.length} index={index} classes={review?.classes} onSelect={go} />
+              <EvalGraph results={gameResults} total={game.uci.length + 1} index={index} classes={review?.classes} onSelect={go} />
               <Summary game={game} review={review} />
             </div>
             <div className="side-foot">
@@ -164,15 +225,22 @@ export default function Analysis() {
                 {value && position.move ? (
                   <>
                     <p><ClassIcon value={value} /><span><MoveText san={position.move.san} /> {CLASS_SENTENCE[value]}</span></p>
-                    <small>{better ? <>Meglio <MoveText san={sanOf(positions[index - 1].fen, better)} /></> : value === 'book' ? review?.opening : null}</small>
+                    <small>{better ? <>Meglio <MoveText san={sanOf(positions[index - 1].fen, better)} /></> : value === 'book' ? opening : null}</small>
                   </>
-                ) : <p>Posizione iniziale</p>}
+                ) : position.move ? <><p><MoveText san={position.move.san} /></p><small>{live.error ?? 'Valuto la mossa…'}</small></> : <p>Posizione iniziale</p>}
                 {line && <b className="tnum">{formatScore(line.score)}</b>}
               </div>
             </div>
-            <div className="review-next"><button type="button" className="btn btn-primary" disabled={index >= last} onClick={() => go(index + 1)}><IconNext size={20} />Avanti</button></div>
-            <MoveList san={game.san} current={index} onSelect={go} classes={review?.classes} />
-            <EvalGraph results={results} total={positions.length} index={index} classes={review?.classes} onSelect={go} />
+            <div className="review-next">
+              <button type="button" className="btn" disabled={!missedBest} onClick={() => { if (missedBest) playFrom(index - 1, missedBest, index); }}><IconStar size={18} />Mostra la migliore</button>
+              {branch
+                ? <button type="button" className="btn btn-primary" onClick={resume}><IconRestart size={18} />Riprendi</button>
+                : <button type="button" className="btn btn-primary" disabled={index >= last} onClick={() => go(index + 1)}><IconNext size={20} />Avanti</button>}
+            </div>
+            <MoveList san={branch ? positions.slice(1).map(({ move }) => move!.san) : game.san} current={index} onSelect={go} classes={classes} branchAt={branch?.base} />
+            {branch
+              ? <LiveLines fen={position.fen} result={results[index]} onPlay={(move) => playFrom(index, move, index)} />
+              : <EvalGraph results={gameResults} total={positions.length} index={index} classes={review?.classes} onSelect={go} />}
             <div className="side-foot">
               <div className="controls review-controls">
                 <button type="button" className="btn btn-icon" onClick={() => go(0)} disabled={index === 0} aria-label="Inizio"><IconFirst size={20} /></button>
@@ -186,6 +254,22 @@ export default function Analysis() {
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** The engine's best continuations from the shown position; clicking one plays its first move. */
+function LiveLines({ fen, result, onPlay }: { fen: string; result: SearchResult | undefined; onPlay: (uci: string) => void }) {
+  const rows = (result?.lines ?? []).slice(0, LIVE_LINES).filter((line) => line.pv.length);
+  const over = result && !rows.length;
+  return (
+    <div className="live-lines" aria-label="Linee del motore">
+      {rows.map((line) => (
+        <button key={line.multipv} type="button" className="live-line" onClick={() => onPlay(line.pv[0])}>
+          <b className="tnum">{formatScore(line.score)}</b><span>{sanLine(fen, line.pv)}</span>
+        </button>
+      ))}
+      {!rows.length && <p className="muted">{over ? 'Partita finita in questa posizione.' : 'Il motore sta pensando…'}</p>}
     </div>
   );
 }

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Chess } from 'chess.js';
 import { analysisStrength, ENGINE_VERSION, type EngineKind, type SearchResult, type StoredAnalysis } from '@shared/analysis';
 import type { GameWithPlayers } from '@shared/types';
 import { useAuth } from '@/lib/auth';
 import { useSettings } from '@/lib/settings';
 import { useToast } from '@/ui/common';
 import { fetchSharedAnalysis, loadOwnAnalysis, saveOwnAnalysis, shareAnalysis, type SharedAnalysis } from './analyses';
-import { Engine, engineStorageAvailable, installEngine, isInstalled } from './engine';
+import { Engine, engineStorageAvailable, installEngine, isInstalled, terminalResult } from './engine';
 import { buildPositions } from './positions';
 import { fetchGame } from './useGame';
 
@@ -15,16 +14,6 @@ export type Source = 'shared' | 'own';
 export type Run =
   | { step: 'installing'; progress: number }
   | { step: 'analysing'; results: SearchResult[] };
-
-function terminalResult(fen: string): SearchResult | null {
-  const chess = new Chess(fen);
-  if (chess.isCheckmate()) {
-    const loserIsWhite = chess.turn() === 'w';
-    return { best: null, lines: [{ multipv: 1, depth: 0, score: { cp: loserIsWhite ? -10_000 : 10_000 }, pv: [] }] };
-  }
-  if (chess.isDraw()) return { best: null, lines: [{ multipv: 1, depth: 0, score: { cp: 0 }, pv: [] }] };
-  return null;
-}
 
 /**
  * A game with its analyses: the shared one, which is the most precise anyone made, and the viewer's own.
