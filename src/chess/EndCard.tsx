@@ -4,7 +4,7 @@ import type { GameWithPlayers } from '@shared/types';
 import type { Color } from '@shared/clock';
 import { scoreFor } from '@shared/game-rules';
 import { IconRestart, IconBrain, IconHome, IconClose } from '@/ui/icons';
-import { Sprite } from '@/ui/Sprite';
+import { Scene } from '@/ui/Sprite';
 import { TERMINATION_LABEL } from './format';
 
 function useCountUp(target: number, duration = 1100, delay = 450) {
@@ -26,7 +26,7 @@ function useCountUp(target: number, duration = 1100, delay = 450) {
   return value;
 }
 
-const COLORS = ['#ffd43b', '#8f45ff', '#b78bff', '#f3eee4', '#5fd38d'];
+const COLORS = ['#f9c82f', '#f59a4a', '#ffe27a', '#fbf6e6', '#7fcf7a'];
 
 function Confetti() {
   const pieces = useMemo(() => Array.from({ length: 44 }, (_, i) => ({
@@ -66,8 +66,8 @@ export function EndCard({ game, myColor, onClose, onRematch, rematchState, busy 
     <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={`end-card ${tone}`} role="dialog" aria-modal="true" aria-labelledby="end-title">
         {tone === 'win' && <Confetti />}
-        <button type="button" className="btn btn-ghost btn-icon" style={{ position: 'absolute', right: 10, top: 10 }} onClick={onClose} aria-label="Chiudi"><IconClose size={20} /></button>
-        <div className="end-medal"><Sprite name={tone === 'win' ? 'trophy' : tone === 'loss' ? 'chess_pawn' : 'handshake'} size={96} /></div>
+        <button type="button" className="btn btn-icon end-close" onClick={onClose} aria-label="Chiudi"><IconClose size={20} /></button>
+        <Scene name={tone === 'draw' ? 'versus' : tone} tile={60} />
         <h2 id="end-title">{title}</h2>
         <p>{aborted ? 'Nessun punteggio assegnato.' : reason ? `${game.result} ${reason}` : game.result}</p>
         {game.rated && !aborted && myColor && (

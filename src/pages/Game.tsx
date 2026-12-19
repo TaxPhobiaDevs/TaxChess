@@ -17,7 +17,8 @@ import { serverNow } from '@/lib/server-time';
 import { useSettings } from '@/lib/settings';
 import { play } from '@/lib/sound';
 import { Dialog, Spinner, useToast } from '@/ui/common';
-import { IconBrain, IconCopy, IconEye, IconFirst, IconFlag, IconFlip, IconLast, IconLogin, IconNext, IconPrev, IconShare } from '@/ui/icons';
+import { IconBrain, IconEye, IconFirst, IconFlag, IconFlip, IconLast, IconLogin, IconNext, IconPrev, IconShare } from '@/ui/icons';
+import { Scene } from '@/ui/Sprite';
 import { CategoryIcon } from '@/ui/CategoryIcon';
 
 export default function GamePage() {
@@ -28,9 +29,9 @@ export default function GamePage() {
 
   if (state === 'loading') return <div className="page empty"><Spinner /></div>;
   if (state === 'missing') return (
-    <div className="page empty"><h1 className="page-title">Partita non trovata</h1><p>Il link potrebbe essere sbagliato.</p><Link className="btn btn-primary" to="/">Torna alla lobby</Link></div>
+    <div className="page empty"><Scene name="lost" /><h1 className="page-title">Partita non trovata</h1><p>Il link potrebbe essere sbagliato.</p><Link className="btn btn-primary" to="/">Torna alla lobby</Link></div>
   );
-  if (state === 'error' || !game) return <div className="page empty"><p>Non riesco a caricare la partita. Controlla la connessione.</p><button type="button" className="btn" onClick={() => window.location.reload()}>Riprova</button></div>;
+  if (state === 'error' || !game) return <div className="page empty"><Scene name="loss" /><p>Non riesco a caricare la partita. Controlla la connessione.</p><button type="button" className="btn" onClick={() => window.location.reload()}>Riprova</button></div>;
   return <GameView game={game} myId={profile?.user_id ?? null} connected={connected} error={error} clearError={clearError} move={move} act={act} />;
 }
 
@@ -176,11 +177,11 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
   };
 
   return (
-    <div className="page">
-      <div className="game">
+    <>
+      <div className="table">
         <section className="board-col" aria-label="Scacchiera">
           {strip(topColor)}
-          <div style={{ position: 'relative' }}>
+          <div className="board-wrap">
             {!connected && active && <div className="reconnect" role="status">Riconnessione…</div>}
             <Board
               fen={shown.fen} orientation={orientation} lastMove={shown.move ? [shown.move.from, shown.move.to] : null}
@@ -191,48 +192,44 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
           {strip(bottomColor)}
         </section>
 
-        <aside className="side-col">
-          {!myColor && (
-            <div className="banner"><IconEye size={22} />Stai guardando la partita
-              {!myId && <button type="button" className="btn btn-violet" onClick={() => void signIn()}><IconLogin size={18} />Accedi</button>}
-            </div>
-          )}
-          {drawFromOpponent && (
-            <div className="banner">L'avversario propone la patta
-              <button type="button" className="btn btn-violet" disabled={busy} onClick={() => void run('draw', { action: 'accept' })}>Accetta</button>
-              <button type="button" className="btn" style={{ marginLeft: 0 }} disabled={busy} onClick={() => void run('draw', { action: 'decline' })}>Rifiuta</button>
-            </div>
-          )}
-          <div className="card game-meta">
-            <div className="strip-name"><CategoryIcon category={game.category} size={20} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {CATEGORY_LABEL[game.category]}</div>
-            <span className="muted">{game.rated ? 'Classificata' : 'Amichevole'}{!active && game.status === 'finished' ? ` · ${game.result}` : ''}</span>
+        <aside className="side">
+          <div className="side-head">
+            <div className="strip-name"><CategoryIcon category={game.category} size={22} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {CATEGORY_LABEL[game.category]}</div>
+            <span className="muted row-info">{game.rated ? 'Classificata' : 'Amichevole'}{!active && game.status === 'finished' ? ` · ${game.result}` : ''}{!myColor && <> · <IconEye size={17} />Stai guardando</>}</span>
           </div>
+          {drawFromOpponent && (
+            <div className="offer" role="alertdialog" aria-label="Proposta di patta">L'avversario propone la patta
+              <div className="offer-actions">
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run('draw', { action: 'accept' })}>Accetta</button>
+                <button type="button" className="btn" disabled={busy} onClick={() => void run('draw', { action: 'decline' })}>Rifiuta</button>
+              </div>
+            </div>
+          )}
           <MoveList san={game.san} current={index} onSelect={(ply) => setViewPly(ply >= game.ply ? null : ply)} />
-          <div className="card">
+          <div className="side-foot">
             <div className="controls">
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setViewPly(0)} disabled={index === 0} aria-label="Prima posizione"><IconFirst size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setViewPly(Math.max(0, index - 1))} disabled={index === 0} aria-label="Mossa precedente"><IconPrev size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setViewPly(index + 1 >= game.ply ? null : index + 1)} disabled={live} aria-label="Mossa successiva"><IconNext size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setViewPly(null)} disabled={live} aria-label="Ultima posizione"><IconLast size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setViewPly(0)} disabled={index === 0} aria-label="Prima posizione"><IconFirst size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setViewPly(Math.max(0, index - 1))} disabled={index === 0} aria-label="Mossa precedente"><IconPrev size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setViewPly(index + 1 >= game.ply ? null : index + 1)} disabled={live} aria-label="Mossa successiva"><IconNext size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setViewPly(null)} disabled={live} aria-label="Ultima posizione"><IconLast size={20} /></button>
             </div>
             <div className="game-actions">
               <button type="button" className="btn" onClick={() => setFlipped((value) => !value)}><IconFlip size={18} />Ruota</button>
               <button type="button" className="btn" onClick={() => void share()}><IconShare size={18} />Condividi</button>
-              {active && myColor && game.ply < 2 && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void run('abort')}>Annulla partita</button>}
+              {!myId && <button type="button" className="btn btn-primary wide" onClick={() => void signIn()}><IconLogin size={18} />Accedi per giocare</button>}
+              {active && myColor && game.ply < 2 && <button type="button" className="btn btn-danger wide" disabled={busy} onClick={() => void run('abort')}>Annulla partita</button>}
               {active && myColor && game.ply >= 2 && (
                 <>
                   <button type="button" className="btn" disabled={busy || drawFromMe} onClick={() => void run('draw', { action: 'offer' })}>{drawFromMe ? 'Patta proposta' : 'Proponi patta'}</button>
                   <button type="button" className="btn btn-danger" disabled={busy} onClick={() => (settings.confirmResign ? setConfirmResign(true) : void run('resign'))}><IconFlag size={18} />Abbandona</button>
                 </>
               )}
-              {!active && game.status === 'finished' && <Link className="btn btn-violet" style={{ gridColumn: '1 / -1' }} to={`/analysis/${game.id}`}><IconBrain size={18} />Analisi della partita</Link>}
-              {!active && !dismissedEnd ? null : null}
+              {!active && game.status === 'finished' && <Link className="btn btn-primary wide" to={`/analysis/${game.id}`}><IconBrain size={18} />Analisi della partita</Link>}
               {!active && dismissedEnd && myColor && (
-                <button type="button" className="btn btn-primary" style={{ gridColumn: '1 / -1' }} onClick={() => setDismissedEnd(false)}>Mostra risultato</button>
+                <button type="button" className="btn wide" onClick={() => setDismissedEnd(false)}>Mostra risultato</button>
               )}
             </div>
           </div>
-          <button type="button" className="btn btn-ghost" onClick={() => void share()} aria-label="Copia il link della partita"><IconCopy size={18} />Copia il link per invitare spettatori</button>
         </aside>
       </div>
 
@@ -248,6 +245,6 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

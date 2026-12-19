@@ -7,7 +7,7 @@ import { timeAgo } from '@/chess/format';
 import { supabase } from '@/lib/supabase';
 import { Avatar, Spinner } from '@/ui/common';
 import { CategoryIcon } from '@/ui/CategoryIcon';
-import { Sprite } from '@/ui/Sprite';
+import { Scene } from '@/ui/Sprite';
 import { IconBrain, IconNext, IconPrev } from '@/ui/icons';
 
 const SELECT = '*, white:chess_profiles!white_id(user_id,username,avatar_url,ratings), black:chess_profiles!black_id(user_id,username,avatar_url,ratings)';
@@ -44,7 +44,7 @@ export function GameList({ userId }: { userId: string }) {
 
   const pages = Math.max(1, Math.ceil(total / PAGE));
   return (
-    <section className="card panel" aria-label="Partite">
+    <section className="panel" aria-label="Partite">
       <div className="options">
         <div className="seg" role="group" aria-label="Filtro risultato">
           {([['all', 'Tutte'], ['win', 'Vinte'], ['draw', 'Patte'], ['loss', 'Perse']] as const).map(([value, label]) => (
@@ -52,8 +52,8 @@ export function GameList({ userId }: { userId: string }) {
           ))}
         </div>
       </div>
-      {rows === null ? <div className="empty"><Spinner /></div> : failed ? <div className="empty"><p>Non riesco a caricare le partite.</p></div> : rows.length === 0 ? (
-        <div className="empty"><Sprite name="chess_pawn" size={80} /><p>Nessuna partita qui. Gioca la prima!</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>
+      {rows === null ? <div className="empty"><Spinner /></div> : failed ? <div className="empty"><Scene name="loss" /><p>Non riesco a caricare le partite.</p></div> : rows.length === 0 ? (
+        <div className="empty"><Scene name="frog" /><p>{filter === 'all' ? 'Nessuna partita qui. Gioca la prima!' : 'Nessuna partita con questo risultato.'}</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>
       ) : (
         <div className="list">
           {rows.map((game) => {
@@ -65,20 +65,20 @@ export function GameList({ userId }: { userId: string }) {
             return (
               <div className="row" key={game.id}>
                 <span className={`result-chip ${score === 1 ? 'win' : score === 0 ? 'loss' : 'draw'}`}>{score === 1 ? 'V' : score === 0 ? 'S' : 'P'}</span>
-                <Link to={`/game/${game.id}`} className="row-main" style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <Link to={`/game/${game.id}`} className="row-main row-link">
                   <Avatar url={opponent.avatar_url} name={opponent.username} size={34} />
-                  <div style={{ minWidth: 0 }}><strong>{opponent.username} <span className="muted tnum">{opponentRating}</span></strong>
-                    <span className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><CategoryIcon category={game.category} size={14} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {Math.ceil(game.ply / 2)} mosse · {timeAgo(game.created_at)}</span></div>
+                  <div><strong>{opponent.username} <span className="muted tnum">{opponentRating}</span></strong>
+                    <span className="muted row-info"><CategoryIcon category={game.category} size={14} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {Math.ceil(game.ply / 2)} mosse · {timeAgo(game.created_at)}</span></div>
                 </Link>
                 {game.rated && delta !== null && <span className={`tnum ${delta > 0 ? 'delta-up' : delta < 0 ? 'delta-down' : 'muted'}`}>{delta > 0 ? '+' : ''}{delta}</span>}
-                <Link className="btn btn-icon btn-ghost" to={`/analysis/${game.id}`} aria-label="Analizza la partita"><IconBrain size={20} /></Link>
+                <Link className="btn btn-icon" to={`/analysis/${game.id}`} aria-label="Analizza la partita"><IconBrain size={20} /></Link>
               </div>
             );
           })}
         </div>
       )}
       {total > PAGE && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 14, marginTop: 14 }}>
+        <div className="pager">
           <button type="button" className="btn btn-icon" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Pagina precedente"><IconPrev size={20} /></button>
           <span className="muted tnum">{page + 1} / {pages}</span>
           <button type="button" className="btn btn-icon" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} aria-label="Pagina successiva"><IconNext size={20} /></button>

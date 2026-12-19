@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { supabase } from '@/lib/supabase';
 import { Avatar, Spinner } from '@/ui/common';
 import { CategoryIcon } from '@/ui/CategoryIcon';
+import { Scene } from '@/ui/Sprite';
 import { GameList } from './GameList';
 
 const CATEGORIES: Category[] = ['bullet', 'blitz', 'rapid', 'classical'];
@@ -40,21 +41,21 @@ export default function Profile() {
   }, [userId]);
 
   if (profile === undefined) return <div className="page empty"><Spinner /></div>;
-  if (profile === null) return <div className="page empty"><h1 className="page-title">Giocatore non trovato</h1></div>;
+  if (profile === null) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Giocatore non trovato</h1></div>;
   const games = record.win + record.draw + record.loss;
   return (
     <div className="page">
-      <div className="page-head" style={{ justifyContent: 'flex-start', alignItems: 'center', gap: 18 }}>
+      <div className="page-head profile-head">
         <Avatar url={profile.avatar_url} name={profile.username} size={72} />
         <div><h1 className="page-title">{profile.username}</h1><p className="muted">{games} partite · {record.win} V · {record.draw} P · {record.loss} S</p></div>
       </div>
-      <div className="tiles" style={{ marginBottom: 24, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+      <div className="ratings">
         {CATEGORIES.map((category) => {
           const rating = profile.ratings[category] ?? INITIAL_RATING;
           const shown = displayRating(rating);
           return (
-            <div className="tile" key={category} style={{ textAlign: 'left', padding: 16 }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><CategoryIcon category={category} size={18} />{CATEGORY_LABEL[category]}</span>
+            <div className="rating" key={category}>
+              <span><CategoryIcon category={category} size={18} />{CATEGORY_LABEL[category]}</span>
               <strong className="tnum">{shown.value}{shown.provisional ? '?' : ''}</strong>
               <span>{rating.games} partite</span>
             </div>

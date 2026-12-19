@@ -13,6 +13,7 @@ import { fetchGame } from '@/chess/useGame';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
 import { Spinner } from '@/ui/common';
+import { Scene } from '@/ui/Sprite';
 import { IconFirst, IconLast, IconNext, IconPrev, IconFlip, IconEngine } from '@/ui/icons';
 
 type Phase = 'loading' | 'missing' | 'unsupported' | 'installing' | 'analysing' | 'done' | 'error';
@@ -99,9 +100,9 @@ export default function Analysis() {
   const review = useMemo(() => (phase === 'done' && game ? reviewGame(game.uci, results) : null), [phase, game, results]);
 
   if (phase === 'loading') return <div className="page empty"><Spinner /></div>;
-  if (phase === 'missing' || !game) return <div className="page empty"><h1 className="page-title">Partita non trovata</h1><Link className="btn" to="/">Torna alla lobby</Link></div>;
-  if (game.status === 'active') return <div className="page empty"><h1 className="page-title">Partita in corso</h1><p>L'analisi è disponibile a partita finita.</p><Link className="btn btn-primary" to={`/game/${game.id}`}>Vai alla partita</Link></div>;
-  if (phase === 'unsupported') return <div className="page empty"><h1 className="page-title">Browser non supportato</h1><p>Per analizzare servono WebAssembly e Cache Storage.</p></div>;
+  if (phase === 'missing' || !game) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Partita non trovata</h1><Link className="btn" to="/">Torna alla lobby</Link></div>;
+  if (game.status === 'active') return <div className="page empty"><Scene name="versus" /><h1 className="page-title">Partita in corso</h1><p>L'analisi è disponibile a partita finita.</p><Link className="btn btn-primary" to={`/game/${game.id}`}>Vai alla partita</Link></div>;
+  if (phase === 'unsupported') return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Browser non supportato</h1><p>Per analizzare servono WebAssembly e Cache Storage.</p></div>;
 
   const here = results[index];
   const bestLine = here?.lines[0];
@@ -129,86 +130,77 @@ export default function Analysis() {
   const total = positions.length;
 
   return (
-    <div className="page">
-      <div className="analysis">
+      <div className="table analysis">
         <div className="evalbar" aria-label={bestLine ? `Valutazione ${formatScore(bestLine.score)}` : 'Valutazione in corso'} role="img">
           <div className="evalbar-fill" style={{ height: `${orientation === 'white' ? 100 - winWhite : winWhite}%`, [orientation === 'white' ? 'top' : 'bottom']: 0 }} />
-          {bestLine && <span className="evalbar-label" style={{ [orientation === 'white' ? 'bottom' : 'top']: 0, color: '#17151d' }}>{formatScore(bestLine.score)}</span>}
+          {bestLine && <span className="evalbar-label" style={{ [orientation === 'white' ? 'bottom' : 'top']: 0 }}>{formatScore(bestLine.score)}</span>}
         </div>
 
         <section className="board-col" aria-label="Scacchiera">
-          <div className="strip" style={{ minHeight: 40 }}><div className="strip-info"><div className="strip-name">{orientation === 'white' ? game.black.username : game.white.username}</div></div></div>
+          <div className="strip"><div className="strip-info"><div className="strip-name">{orientation === 'white' ? game.black.username : game.white.username}</div></div></div>
           <Board
             fen={position.fen} orientation={orientation} lastMove={position.move ? [position.move.from, position.move.to] : null}
             check={chessHere.inCheck()} dests={null} playerColor={null} turn={chessHere.turn() === 'w' ? 'white' : 'black'}
             settings={settings} onMove={() => undefined} shapes={arrow}
           />
-          <div className="strip" style={{ minHeight: 40 }}><div className="strip-info"><div className="strip-name">{orientation === 'white' ? game.white.username : game.black.username}</div></div></div>
+          <div className="strip"><div className="strip-info"><div className="strip-name">{orientation === 'white' ? game.white.username : game.black.username}</div></div></div>
         </section>
 
-        <aside className="side-col">
-          <div className="card game-meta">
-            <div className="strip-name"><IconEngine size={20} color="var(--violet-light)" />{ENGINES[engineKind].label}</div>
-            <span className="muted">{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {CATEGORY_LABEL[game.category]} · profondità {settings.analysisDepth}</span>
-            {phase === 'installing' && (
-              <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-                <span>Scarico il motore (una volta sola)…</span>
-                <div className="progress" role="progressbar" aria-valuenow={Math.round(download * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${download * 100}%` }} /></div>
-              </div>
-            )}
-            {phase === 'analysing' && (
-              <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-                <span>Analizzo la partita… {analysed}/{total}</span>
-                <div className="progress" role="progressbar" aria-valuenow={analysed} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${(analysed / total) * 100}%` }} /></div>
-              </div>
-            )}
-            {phase === 'error' && <p style={{ color: 'var(--red)', marginTop: 8 }}>{message || 'Analisi non riuscita.'} <button type="button" className="btn" onClick={() => window.location.reload()}>Riprova</button></p>}
+        <aside className="side">
+          <div className="side-head">
+            <div className="strip-name"><IconEngine size={22} color="var(--yellow)" />{ENGINES[engineKind].label}</div>
+            <div className="engine-state">
+              {phase === 'installing' ? (
+                <>
+                  <span>Scarico il motore (una volta sola)…</span>
+                  <div className="progress" role="progressbar" aria-label="Download del motore" aria-valuenow={Math.round(download * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${download * 100}%` }} /></div>
+                </>
+              ) : phase === 'analysing' ? (
+                <>
+                  <span>Analizzo la partita… {analysed}/{total}</span>
+                  <div className="progress" role="progressbar" aria-label="Analisi" aria-valuenow={analysed} aria-valuemin={0} aria-valuemax={total}><i style={{ width: `${(analysed / total) * 100}%` }} /></div>
+                </>
+              ) : phase === 'error' ? (
+                <span style={{ color: 'var(--red)' }}>{message || 'Analisi non riuscita.'}</span>
+              ) : (
+                <span className="muted">{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {CATEGORY_LABEL[game.category]} · profondità {settings.analysisDepth}
+                  {engineKind === 'lite' && <span className="hint"><br />Per un'analisi più forte scarica Stockfish Full dalle <Link to="/settings">impostazioni</Link>.</span>}
+                </span>
+              )}
+            </div>
           </div>
-
-          {review && (
-            <div className="card">
-              {(['white', 'black'] as const).map((color) => (
-                <div className="review-row" key={color}>
-                  <span><strong>{color === 'white' ? game.white.username : game.black.username}</strong><br /><span className="muted">{color === 'white' ? 'Bianco' : 'Nero'}</span></span>
-                  <span className="acc tnum" title="Precisione">{review.accuracy[color].toFixed(1)}</span>
+          <div className="analysis-body">
+            <EvalGraph results={results} total={total} index={index} onSelect={setIndex} />
+            <div className="eng-line"><b className="tnum">{bestLine ? formatScore(bestLine.score) : '…'}</b><span title={sanLine}>{bestLine ? sanLine || 'Posizione finale' : 'Valutazione in corso'}</span></div>
+            <div className="review">
+              <div className="review-line"><span className="muted">Precisione</span><strong>{game.white.username}</strong><strong>{game.black.username}</strong></div>
+              <div className="review-line"><span className="muted">Bianco e Nero</span><span className="acc tnum">{review ? review.accuracy.white.toFixed(1) : '…'}</span><span className="acc tnum">{review ? review.accuracy.black.toFixed(1) : '…'}</span></div>
+              {CLASS_ORDER.map((value) => (
+                <div key={value} className="review-line">
+                  <span><i className={`cls cls-${value}`} />{CLASS_LABEL[value]}</span>
+                  <span className="tnum">{review ? review.counts.white[value] : '…'}</span>
+                  <span className="tnum">{review ? review.counts.black[value] : '…'}</span>
                 </div>
               ))}
-              <div style={{ padding: '10px 14px', display: 'grid', gap: 6 }}>
-                {CLASS_ORDER.map((value) => (
-                  <div key={value} style={{ display: 'grid', gridTemplateColumns: '1fr 40px 40px', alignItems: 'center', gap: 8, fontSize: 14 }}>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><i className={`cls cls-${value}`} />{CLASS_LABEL[value]}</span>
-                    <span className="tnum" style={{ textAlign: 'right' }}>{review.counts.white[value]}</span>
-                    <span className="tnum" style={{ textAlign: 'right' }}>{review.counts.black[value]}</span>
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
-
-          <div className="card">
-            <EvalGraph results={results} total={total} index={index} onSelect={setIndex} />
-            {bestLine && (
-              <div className="eng-line"><b className="tnum">{formatScore(bestLine.score)}</b><span title={sanLine}>{sanLine || 'Posizione finale'}</span></div>
-            )}
+            <MoveList san={game.san} current={index} onSelect={setIndex} classes={review?.classes ?? undefined} />
           </div>
-
-          <MoveList san={game.san} current={index} onSelect={setIndex} classes={review?.classes ?? undefined} />
-          <div className="card">
+          <div className="side-foot">
             <div className="controls">
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setIndex(0)} disabled={index === 0} aria-label="Inizio"><IconFirst size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} aria-label="Indietro"><IconPrev size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setIndex(Math.min(total - 1, index + 1))} disabled={index >= total - 1} aria-label="Avanti"><IconNext size={20} /></button>
-              <button type="button" className="btn btn-icon" style={{ width: 'auto' }} onClick={() => setIndex(total - 1)} disabled={index >= total - 1} aria-label="Fine"><IconLast size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setIndex(0)} disabled={index === 0} aria-label="Inizio"><IconFirst size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0} aria-label="Indietro"><IconPrev size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setIndex(Math.min(total - 1, index + 1))} disabled={index >= total - 1} aria-label="Avanti"><IconNext size={20} /></button>
+              <button type="button" className="btn btn-icon" onClick={() => setIndex(total - 1)} disabled={index >= total - 1} aria-label="Fine"><IconLast size={20} /></button>
             </div>
             <div className="game-actions">
               <button type="button" className="btn" onClick={() => setFlipped((value) => !value)}><IconFlip size={18} />Ruota</button>
-              <Link className="btn" to={`/game/${game.id}`}>Torna alla partita</Link>
+              {phase === 'error'
+                ? <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>Riprova</button>
+                : <Link className="btn" to={`/game/${game.id}`}>Torna alla partita</Link>}
             </div>
           </div>
-          {engineKind === 'lite' && <p className="muted" style={{ fontSize: 14 }}>Stai usando il motore leggero. Per un'analisi più forte scarica Stockfish Full dalle <Link to="/settings" style={{ color: 'var(--violet-light)' }}>impostazioni</Link>.</p>}
         </aside>
       </div>
-    </div>
   );
 }
 
@@ -227,10 +219,10 @@ function EvalGraph({ results, total, index, onSelect }: { results: SearchResult[
   };
   return (
     <svg className="graph" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" onPointerDown={pick} role="img" aria-label="Grafico della valutazione">
-      <rect width={width} height={height} fill="#17151d" />
-      <path d={area} fill="#f3eee4" />
-      <line x1="0" x2={width} y1={height / 2} y2={height / 2} stroke="#8f45ff" strokeWidth="0.3" opacity="0.7" />
-      <line x1={index * step} x2={index * step} y1="0" y2={height} stroke="#ffd43b" strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
+      <rect width={width} height={height} fill="#151515" />
+      <path d={area} fill="#fafafa" />
+      <line x1="0" x2={width} y1={height / 2} y2={height / 2} stroke="#737373" strokeWidth="0.3" opacity="0.7" />
+      <line x1={index * step} x2={index * step} y1="0" y2={height} stroke="#f9c82f" strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

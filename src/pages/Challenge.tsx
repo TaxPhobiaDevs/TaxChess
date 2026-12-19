@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { Avatar, Spinner, useToast } from '@/ui/common';
 import { CategoryIcon } from '@/ui/CategoryIcon';
+import { Scene } from '@/ui/Sprite';
 import { IconLogin } from '@/ui/icons';
 import { watchSeek } from '@/lib/seeks';
 
@@ -35,7 +36,7 @@ export default function Challenge() {
   }, [seek, profile, seekId, navigate]);
 
   if (state === 'loading' || loading) return <div className="page empty"><Spinner /></div>;
-  if (state === 'missing' || !seek) return <div className="page empty"><h1 className="page-title">Sfida non trovata</h1><p>Il link è scaduto o è sbagliato.</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>;
+  if (state === 'missing' || !seek) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Sfida non trovata</h1><p>Il link è scaduto o è sbagliato.</p><Link className="btn btn-primary" to="/">Vai alla lobby</Link></div>;
 
   const mine = seek.user_id === profile?.user_id;
   const taken = Boolean(seek.game_id);
@@ -54,10 +55,10 @@ export default function Challenge() {
   };
 
   return (
-    <div className="page" style={{ maxWidth: 520 }}>
-      <div className="card panel" style={{ display: 'grid', gap: 18, justifyItems: 'center', textAlign: 'center', padding: 32 }}>
-        <Avatar url={seek.profile?.avatar_url} name={seek.profile?.username ?? '?'} size={72} />
-        <h1 className="page-title" style={{ fontSize: 28 }}>{mine ? 'La tua sfida' : `${seek.profile?.username ?? 'Un giocatore'} ti sfida`}</h1>
+    <div className="page empty">
+        <Scene name="versus" tile={84} />
+        <Avatar url={seek.profile?.avatar_url} name={seek.profile?.username ?? '?'} size={64} />
+        <h1 className="page-title">{mine ? 'La tua sfida' : `${seek.profile?.username ?? 'Un giocatore'} ti sfida`}</h1>
         <div className="strip-name"><CategoryIcon category={seek.category} />{formatControl({ base: seek.base_seconds, inc: seek.inc_seconds })} · {CATEGORY_LABEL[seek.category]} · {seek.rated ? 'classificata' : 'amichevole'}</div>
         {taken ? (
           <>
@@ -65,13 +66,12 @@ export default function Challenge() {
             <Link className="btn" to={`/game/${seek.game_id}`}>Guarda la partita</Link>
           </>
         ) : expired ? <p className="muted">La sfida è scaduta.</p> : mine ? (
-          <><p className="muted">Mandi il link a un amico: la partita parte appena lo apre.</p><div style={{ display: 'flex', alignItems: 'center', gap: 10 }} className="muted"><Spinner label="In attesa" />In attesa dell'avversario</div></>
+          <><p className="muted">Mandi il link a un amico: la partita parte appena lo apre.</p><div className="dialog-wait"><Spinner label="In attesa" />In attesa dell'avversario</div></>
         ) : !session ? (
           <button type="button" className="btn btn-primary btn-lg" onClick={() => void signIn()}><IconLogin size={20} />Accedi con Discord per giocare</button>
         ) : (
           <button type="button" className="btn btn-primary btn-lg" disabled={busy || !profile} onClick={() => void accept()}>Accetta la sfida</button>
         )}
-      </div>
     </div>
   );
 }

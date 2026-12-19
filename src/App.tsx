@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { NavLink, Route, Routes } from 'react-router';
+import { Link, NavLink, Route, Routes } from 'react-router';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { configured } from '@/lib/supabase';
 import { SettingsProvider } from '@/lib/settings';
 import { useServerTimeSync } from '@/lib/server-time';
 import { unlockAudio } from '@/lib/sound';
 import { Avatar, Spinner, ToastProvider } from '@/ui/common';
+import { Scene } from '@/ui/Sprite';
 import { IconGame, IconHistory, IconLogin, IconLogout, IconSettings } from '@/ui/icons';
 import Home from '@/pages/Home';
 
@@ -19,7 +20,7 @@ const Settings = lazy(() => import('@/pages/Settings'));
 function Brand() {
   return (
     <NavLink to="/" className="brand" aria-label="TaxChess, home">
-      <img className="brand-mark" src="/favicon.svg" alt="" width="30" height="30" />
+      <img className="brand-mark" src="/favicon.svg" alt="" width="36" height="36" />
       <span>Tax<b>Chess</b></span>
     </NavLink>
   );
@@ -39,7 +40,7 @@ function Sidebar() {
         {loading ? null : profile ? (
           <>
             <NavLink to={`/u/${profile.user_id}`} className="user-chip"><Avatar url={profile.avatar_url} name={profile.username} size={32} /><span>{profile.username}</span></NavLink>
-            <button type="button" className="btn btn-ghost" onClick={() => void signOut()}><IconLogout size={20} />Esci</button>
+            <button type="button" className="btn" onClick={() => void signOut()}><IconLogout size={20} />Esci</button>
           </>
         ) : !session ? (
           <button type="button" className="btn btn-primary" onClick={() => void signIn()}><IconLogin size={20} />Accedi</button>
@@ -54,7 +55,7 @@ function MobileBar() {
   return (
     <header className="mobilebar">
       <Brand />
-      {!loading && !session && <button type="button" className="btn btn-primary" style={{ minHeight: 36, padding: '6px 14px' }} onClick={() => void signIn()}>Accedi</button>}
+      {!loading && !session && <button type="button" className="btn btn-primary" onClick={() => void signIn()}>Accedi</button>}
       {profile && <Avatar url={profile.avatar_url} name={profile.username} size={32} />}
     </header>
   );
@@ -96,7 +97,7 @@ function Shell() {
             <Route path="/u/:userId" element={<Profile />} />
             <Route path="/analysis/:id" element={<Analysis />} />
             <Route path="/settings" element={<Settings />} />
-            <Route path="*" element={<div className="page empty"><h1 className="page-title">Pagina non trovata</h1></div>} />
+            <Route path="*" element={<div className="page empty"><Scene name="lost" /><h1 className="page-title">Pagina non trovata</h1><p>Qui non c'è nessuna scacchiera.</p><Link className="btn btn-primary" to="/">Torna a giocare</Link></div>} />
           </Routes>
         </Suspense>
       </main>
@@ -108,8 +109,8 @@ function Shell() {
 
 function NotConfigured() {
   return (
-    <div className="page empty" style={{ minHeight: '100dvh' }}>
-      <Brand />
+    <div className="page empty">
+      <Scene name="lost" />
       <h1 className="page-title">Sito non configurato</h1>
       <p>Mancano VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY. Aggiungile alle variabili d'ambiente e rifai il deploy.</p>
     </div>

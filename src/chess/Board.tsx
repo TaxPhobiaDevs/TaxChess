@@ -86,7 +86,10 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
       },
       drawable: { autoShapes: (shapes ?? []).map((shape) => ({ orig: shape.orig as Key, dest: shape.dest as Key | undefined, brush: shape.brush })) },
     };
+    // chessground only builds the coordinates when it redraws from scratch, so set() alone never shows or hides them.
+    const coordinatesChanged = api.state.coordinates !== settings.coordinates;
     api.set(config);
+    if (coordinatesChanged) api.redrawAll();
     // A premove set while waiting is played as soon as it becomes our turn.
     if (myTurn) api.playPremove();
   }, [fen, orientation, lastMove, check, dests, playerColor, turn, settings, shapes]);
@@ -116,7 +119,7 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
         <div className="promo" onMouseDown={(event) => { if (event.target === event.currentTarget) cancelPromotion(); }}>
           <div className="promo-choices" role="group" aria-label="Scegli il pezzo di promozione">
             {(['q', 'n', 'r', 'b'] as const).map((role) => (
-              <button key={role} type="button" onClick={() => choosePromotion(role)} aria-label={{ q: 'Donna', n: 'Cavallo', r: 'Torre', b: 'Alfiere' }[role]}>
+              <button key={role} type="button" className="btn" onClick={() => choosePromotion(role)} aria-label={{ q: 'Donna', n: 'Cavallo', r: 'Torre', b: 'Alfiere' }[role]}>
                 <img src={`/pieces/${settings.pieceSet}/${prefix[0]}${letters[role]}.svg`} alt="" />
               </button>
             ))}
