@@ -79,6 +79,8 @@ export interface UserSettings {
   animation: 'off' | 'fast' | 'normal' | 'slow';
   engine: 'lite' | 'full';
   analysisDepth: number;
+  /** How the review judges moves: like Chess.com, or the model used before (fixed curve for every rating). */
+  reviewModel: 'chesscom' | 'classic';
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -94,4 +96,5 @@ export const DEFAULT_SETTINGS: UserSettings = {
   animation: 'normal',
   engine: 'lite',
   analysisDepth: 16,
+  reviewModel: 'chesscom',
 };

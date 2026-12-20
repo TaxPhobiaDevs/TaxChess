@@ -194,6 +194,13 @@ function EnginePanel() {
       <Slider label="Motori in parallelo" value={count} min={0} max={MAX_ENGINES} format={(value) => (value ? String(value) : `Automatico (${automaticEngineCount(settings.engine)})`)}
         onChange={(value) => { setCount(value); saveEngineCount(value); }} />
       <p className="muted small">Analizzano più mosse insieme. Memoria durante l'analisi: circa {memory < 1000 ? `${memory} MB` : `${(memory / 1000).toFixed(1).replace('.', ',')} GB`}. Vale solo per questo dispositivo.</p>
+      <div className="switch-row stack"><strong>Giudizio delle mosse</strong>
+        <div className="seg" role="radiogroup" aria-label="Giudizio delle mosse">
+          {(['chesscom', 'classic'] as const).map((value) => (
+            <button key={value} type="button" role="radio" aria-checked={settings.reviewModel === value} onClick={() => update({ reviewModel: value })}>{{ chesscom: 'Come Chess.com', classic: 'Classico' }[value]}</button>
+          ))}
+        </div>
+      </div>
     </section>
   );
 }
