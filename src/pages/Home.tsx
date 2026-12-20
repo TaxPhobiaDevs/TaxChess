@@ -268,7 +268,7 @@ function useLiveGames() {
     let cancelled = false;
     const load = () => fetchLiveGames(null).then((rows) => { if (!cancelled) setGames(rows); }).catch(() => { if (!cancelled) setGames((current) => current ?? []); });
     void load();
-    const poll = window.setInterval(load, 10_000);
+    const poll = window.setInterval(() => { if (!document.hidden) void load(); }, 10_000);
     return () => { cancelled = true; window.clearInterval(poll); };
   }, []);
   return games;

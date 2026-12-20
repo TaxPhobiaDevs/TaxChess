@@ -67,7 +67,7 @@ export function useGame(id: string, myId: string | null) {
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
     // Safety net in case realtime is slow or blocked: a light poll while the game is live.
-    const poll = window.setInterval(() => { if (gameRef.current?.status === 'active') void refresh(); }, 6000);
+    const poll = window.setInterval(() => { if (gameRef.current?.status === 'active' && !document.hidden) void refresh(); }, 6000);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);

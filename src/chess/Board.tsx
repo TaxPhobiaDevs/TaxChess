@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { read } from '@lichess-org/chessground/fen';
@@ -33,7 +33,8 @@ export interface BoardProps {
 
 const ANIMATION_MS = { off: 0, fast: 110, normal: 200, slow: 380 } as const;
 
-export function Board({ fen, orientation, lastMove, check, dests, playerColor, turn, settings, onMove, marks, badge }: BoardProps) {
+// Memoised: the game page re-renders ten times a second for the clocks, the board only needs to when its props change.
+export const Board = memo(function Board({ fen, orientation, lastMove, check, dests, playerColor, turn, settings, onMove, marks, badge }: BoardProps) {
   const frame = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const ground = useRef<Api | null>(null);
@@ -188,7 +189,7 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
       )}
     </div>
   );
-}
+});
 
 function MoveBadge({ square, value, orientation }: { square: string; value: MoveClass; orientation: Color }) {
   const [x, y] = squareCentre(square, orientation);

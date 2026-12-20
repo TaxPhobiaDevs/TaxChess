@@ -22,7 +22,7 @@ export function useOpenSeeks() {
     const channel = supabase.channel('lobby-seeks')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chess_seeks' }, () => void load())
       .subscribe();
-    const poll = window.setInterval(load, 8000);
+    const poll = window.setInterval(() => { if (!document.hidden) void load(); }, 8000);
     return () => { cancelled = true; window.clearInterval(poll); void supabase.removeChannel(channel); };
   }, []);
   return seeks;

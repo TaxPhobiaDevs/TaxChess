@@ -1,6 +1,7 @@
 export type SoundName = 'Move' | 'Capture' | 'GenericNotify' | 'LowTime' | 'Confirmation' | 'Error';
 
-const buffers = new Map<SoundName, AudioBuffer>();
+// The promise is kept, so a sound asked for again while it downloads is fetched once.
+const buffers = new Map<SoundName, Promise<AudioBuffer | null>>();
 let context: AudioContext | null = null;
 let master: GainNode | null = null;
 
@@ -14,19 +15,17 @@ function ensureContext(): AudioContext | null {
   return context;
 }
 
-async function load(name: SoundName): Promise<AudioBuffer | null> {
+function load(name: SoundName): Promise<AudioBuffer | null> {
   const ctx = ensureContext();
-  if (!ctx) return null;
+  if (!ctx) return Promise.resolve(null);
   const cached = buffers.get(name);
   if (cached) return cached;
-  try {
-    const response = await fetch(`/sounds/${name}.mp3`);
-    const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-    buffers.set(name, buffer);
-    return buffer;
-  } catch {
-    return null;
-  }
+  const loading = fetch(`/sounds/${name}.mp3`)
+    .then((response) => response.arrayBuffer())
+    .then((data) => ctx.decodeAudioData(data))
+    .catch(() => { buffers.delete(name); return null; });
+  buffers.set(name, loading);
+  return loading;
 }
 
 /** Browsers only allow audio after a gesture: resume the context and preload on the first one. */

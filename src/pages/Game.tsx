@@ -77,6 +77,10 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
     return { check: chess.inCheck(), dests: legalDests(chess), turn: (chess.turn() === 'w' ? 'white' : 'black') as Color };
   }, [shown.fen]);
   const canMove = active && live && myColor === turn;
+  // Stable props, so the memoised board and move list skip the clock's ten renders a second.
+  const lastMove = useMemo<[string, string] | null>(() => (shown.move ? [shown.move.from, shown.move.to] : null), [shown.move]);
+  const onBoardMove = useCallback((from: string, to: string, promotion?: string) => void move(from, to, promotion), [move]);
+  const onSelectPly = useCallback((ply: number) => setViewPly(ply >= game.ply ? null : ply), [game.ply]);
 
   // Clock repaint and flag claims
   const clockState = {
@@ -157,7 +161,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
 
   const topColor: Color = orientation === 'white' ? 'black' : 'white';
   const bottomColor: Color = orientation;
-  const captured = capturedPieces(shown.fen);
+  const captured = useMemo(() => capturedPieces(shown.fen), [shown.fen]);
 
   const strip = (color: Color) => {
     const profile = color === 'white' ? game.white : game.black;
@@ -189,9 +193,9 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
           <div className="board-wrap">
             {!connected && active && <div className="reconnect" role="status">Riconnessione…</div>}
             <Board
-              fen={shown.fen} orientation={orientation} lastMove={shown.move ? [shown.move.from, shown.move.to] : null}
+              fen={shown.fen} orientation={orientation} lastMove={lastMove}
               check={boardState.check} dests={canMove ? boardState.dests : null} playerColor={active && live ? myColor : null} turn={boardState.turn}
-              settings={settings} onMove={(from, to, promotion) => void move(from, to, promotion)}
+              settings={settings} onMove={onBoardMove}
             />
           </div>
           {strip(bottomColor)}
@@ -210,7 +214,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
               </div>
             </div>
           )}
-          <MoveList san={game.san} current={index} onSelect={(ply) => setViewPly(ply >= game.ply ? null : ply)} />
+          <MoveList san={game.san} current={index} onSelect={onSelectPly} />
           <div className="side-foot">
             <div className="controls">
               <button type="button" className="btn btn-icon" onClick={() => setViewPly(0)} disabled={index === 0} aria-label="Prima posizione"><IconFirst size={20} /></button>

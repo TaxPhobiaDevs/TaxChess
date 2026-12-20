@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { ClassIcon } from './ClassIcon';
 import type { MoveClass } from './review';
 
@@ -20,7 +20,7 @@ export function MoveText({ san }: { san: string }) {
   return piece ? <span className="san" aria-label={san}><i className="figure" style={{ '--figure': `url(/pieces/cburnett/b${piece}.svg)` } as React.CSSProperties} />{san.slice(1)}</span> : <span className="san">{san}</span>;
 }
 
-export function MoveList({ san, current, onSelect, classes, branchAt = Infinity }: Props) {
+export const MoveList = memo(function MoveList({ san, current, onSelect, classes, branchAt = Infinity }: Props) {
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Scroll the list only: scrollIntoView would also move the page on phones.
@@ -50,4 +50,4 @@ export function MoveList({ san, current, onSelect, classes, branchAt = Infinity 
       ))}
     </div>
   );
-}
+});
