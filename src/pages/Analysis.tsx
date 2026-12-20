@@ -22,7 +22,7 @@ import { Avatar, Dialog, Spinner } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
 import { IconFirst, IconFlip, IconLast, IconNext, IconPause, IconPlay, IconPrev, IconRefresh, IconRestart, IconStar, IconSuspicious } from '@/ui/icons';
 
-const NO_RESULTS: SearchResult[] = [];
+const NO_RESULTS: Array<SearchResult | undefined> = [];
 const AUTOPLAY_MS = 1100;
 /** Moves for which pointing at something better makes sense. */
 const IMPROVABLE: MoveClass[] = ['good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
@@ -132,7 +132,8 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
 
   // A first analysis fills the page while it runs; a repeated one leaves the current one on screen until it is done.
   const gameResults = shown?.results ?? (run?.step === 'analysing' ? run.results : NO_RESULTS);
-  const results: Array<SearchResult | undefined> = branchResults ?? gameResults;
+  const analysed = run?.step === 'analysing' ? run.results.filter(Boolean).length : 0;
+  const results = branchResults ?? gameResults;
   const { classes, opening } = (branch ? branchReview : review) ?? {};
   const line = results[index]?.lines[0];
   const winWhite = line ? winPercent(line.score) : 50;
@@ -203,7 +204,7 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
           </div>
           <div className="engine-state" role="status">
             {run?.step === 'installing' ? <Progress label="Scarico il motore (una volta sola)…" done={run.progress} of={1} />
-              : run ? <Progress label={`Analizzo la partita… ${run.results.length}/${positions.length}`} done={run.results.length} of={positions.length} />
+              : run ? <Progress label={`Analizzo la partita… ${analysed}/${game.uci.length + 1}`} done={analysed} of={game.uci.length + 1} />
                 : error ? <span className="delta-down">{error}</span>
                   : shown && <span className="muted">{describe(shown)}{source === 'shared' && shared ? `, di ${shared.profile?.username ?? 'un giocatore'}` : ', solo in questo browser'}</span>}
           </div>

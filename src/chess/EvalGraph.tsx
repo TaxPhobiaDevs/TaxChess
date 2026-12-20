@@ -4,7 +4,7 @@ import { winPercent, type MoveClass } from './review';
 const DOTS: MoveClass[] = ['brilliant', 'great', 'tricky', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
 interface Props {
-  results: SearchResult[];
+  results: Array<SearchResult | undefined>;
   /** Positions in the game, also while only some are analysed. */
   total: number;
   index: number;
@@ -14,8 +14,10 @@ interface Props {
 
 export function EvalGraph({ results, total, index, classes, onSelect }: Props) {
   const x = (i: number) => (total > 1 ? (i / (total - 1)) * 100 : 0);
-  const y = (i: number) => 100 - (results[i]?.lines[0] ? winPercent(results[i].lines[0].score) : 50);
-  const area = results.length > 1 ? `M0,100 ${results.map((_, i) => `L${x(i).toFixed(2)},${y(i).toFixed(2)}`).join(' ')} L${x(results.length - 1).toFixed(2)},100 Z` : '';
+  const y = (i: number) => { const line = results[i]?.lines[0]; return 100 - (line ? winPercent(line.score) : 50); };
+  // Several engines work at once, so positions may be ready out of order.
+  const ready = results.flatMap((result, i) => (result ? [i] : []));
+  const area = ready.length > 1 ? `M${x(ready[0]).toFixed(2)},100 ${ready.map((i) => `L${x(i).toFixed(2)},${y(i).toFixed(2)}`).join(' ')} L${x(ready[ready.length - 1]).toFixed(2)},100 Z` : '';
   const pick = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     onSelect(Math.round(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (total - 1)));
