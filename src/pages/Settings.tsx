@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Chess } from 'chess.js';
+import { Chess, DEFAULT_POSITION } from 'chess.js';
 import { MAX_DEPTH, MIN_DEPTH, type EngineKind } from '@shared/analysis';
 import { legalDests } from '@shared/game-rules';
 import type { UserSettings } from '@shared/types';
 import { Board } from '@/chess/Board';
-import { ENGINES, engineStorageAvailable, installEngine, isInstalled, removeEngine } from '@/chess/engine';
+import { Engine, ENGINES, engineStorageAvailable, installEngine, isInstalled, removeEngine } from '@/chess/engine';
 import { BOARD_THEMES, PIECE_SETS } from '@/lib/appearance';
 import { automaticEngineCount, MAX_ENGINES, readEngineCount, saveEngineCount } from '@/lib/engine-count';
 import { useDocumentTitle } from '@/lib/hooks';
@@ -15,15 +15,16 @@ import { Stroller } from '@/ui/Sprite';
 import { useToast } from '@/ui/common';
 import { IconCheck, IconCloudDownload, IconEngine, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
 
-/** Italian game, White to move, right after ...Bc5. */
-const PREVIEW_FEN = 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+/** How deep the preview opponent searches: Stockfish at this depth plays far above master level, around 3000. */
+const PREVIEW_DEPTH = 16;
 
-/** Playable preview: move a white piece and a random reply follows, so animation, sounds and highlights can be tried. */
+/** Playable preview from the starting position: move a white piece and Stockfish replies, so animation, sounds and highlights can be tried. */
 function PreviewBoard() {
   const { settings } = useSettings();
-  const [position, setPosition] = useState<{ fen: string; lastMove: [string, string] }>({ fen: PREVIEW_FEN, lastMove: ['f8', 'c5'] });
+  const [position, setPosition] = useState<{ fen: string; lastMove: [string, string] | null }>({ fen: DEFAULT_POSITION, lastMove: null });
   const chess = useMemo(() => new Chess(position.fen), [position.fen]);
   const dests = useMemo(() => legalDests(chess), [chess]);
+  const engine = useRef<Promise<Engine | null> | null>(null);
 
   const apply = useCallback((move: { from: string; to: string; promotion?: string }) => {
     const next = new Chess(position.fen);
@@ -31,18 +32,47 @@ function PreviewBoard() {
     void play(played.captured ? 'Capture' : 'Move', settings.sound, settings.volume);
     setPosition({ fen: next.fen(), lastMove: [played.from, played.to] });
   }, [position.fen, settings.sound, settings.volume]);
+  // Read through a ref, so a change of sound settings mid-search does not start a second search on the same engine.
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+
+  // One engine for the life of the page, started on the first reply. Null when this browser cannot run it.
+  const wantedEngine = useRef(settings.engine);
+  wantedEngine.current = settings.engine;
+  const getEngine = useCallback(() => {
+    engine.current ??= (async () => {
+      if (!engineStorageAvailable()) return null;
+      const kind: EngineKind = await isInstalled(wantedEngine.current) ? wantedEngine.current : 'lite';
+      if (!(await isInstalled(kind))) await installEngine(kind, () => undefined);
+      return Engine.create(kind);
+    })().catch(() => null);
+    return engine.current;
+  }, []);
+  useEffect(() => () => {
+    void engine.current?.then((created) => created?.terminate());
+    engine.current = null;
+  }, []);
 
   const over = chess.isGameOver();
   const replying = !over && chess.turn() === 'b';
   useEffect(() => {
-    if (!over && !replying) return;
-    const timer = window.setTimeout(() => {
-      if (over) { setPosition({ fen: PREVIEW_FEN, lastMove: ['f8', 'c5'] }); return; }
+    if (over) {
+      const timer = window.setTimeout(() => setPosition({ fen: DEFAULT_POSITION, lastMove: null }), 2500);
+      return () => window.clearTimeout(timer);
+    }
+    if (!replying) return;
+    let cancelled = false;
+    void (async () => {
+      const created = await getEngine();
+      const best = created ? await created.search(position.fen, { depth: PREVIEW_DEPTH }).then((result) => result.best).catch(() => null) : null;
+      if (cancelled) return;
+      // Without an engine the reply is random, as before.
       const moves = chess.moves({ verbose: true });
-      apply(moves[Math.floor(Math.random() * moves.length)]);
-    }, over ? 1500 : 600);
-    return () => window.clearTimeout(timer);
-  }, [over, replying, chess, apply]);
+      const move = best ? { from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] } : moves[Math.floor(Math.random() * moves.length)];
+      applyRef.current(move);
+    })();
+    return () => { cancelled = true; };
+  }, [over, replying, chess, getEngine, position.fen]);
 
   return (
     <Board fen={position.fen} orientation="white" lastMove={position.lastMove} check={chess.inCheck()} dests={dests} playerColor="white"
