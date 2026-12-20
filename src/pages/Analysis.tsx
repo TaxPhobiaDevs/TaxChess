@@ -13,11 +13,11 @@ import { MoveList, MoveText } from '@/chess/MoveList';
 import { buildPositions } from '@/chess/positions';
 import { CLASS_LABEL, CLASS_ORDER, CLASS_SENTENCE, formatScore, reviewGame, winPercent, type MoveClass, type OpeningBook, type Review } from '@/chess/review';
 import { useAnalysis, type ReviewGame } from '@/chess/useAnalysis';
+import { useMoveSound } from '@/chess/useMoveSound';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
 import { LIVE_LINES, useLiveEngine } from '@/chess/useLiveEngine';
-import { play } from '@/lib/sound';
 import { Avatar, Dialog, Spinner } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
 import { IconFirst, IconFlip, IconLast, IconNext, IconPause, IconPlay, IconPrev, IconRefresh, IconRestart, IconStar, IconSuspicious } from '@/ui/icons';
@@ -79,6 +79,7 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
   const uci = branch?.uci ?? game?.uci;
   const positions = useMemo(() => (uci ? buildPositions(uci) : []), [uci]);
   const last = Math.max(0, positions.length - 1);
+  useMoveSound(positions, index);
   const review = useMemo(() => (game && shown && book ? reviewGame(game.uci, shown.results, book) : null), [game, shown, book]);
 
   const onBranch = branch !== null && index > branch.base;
@@ -158,8 +159,6 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
     setBranch({ uci: [...current.slice(0, from), move], base: Math.min(branch?.base ?? from, from), returnTo: branch?.returnTo ?? returnTo });
   };
   const onMove = (from: string, to: string, promotion?: string) => {
-    const played = new Chess(position.fen).move({ from, to, promotion });
-    void play(played.captured ? 'Capture' : 'Move', settings.sound, settings.volume);
     playFrom(index, `${from}${to}${promotion ?? ''}`, index);
   };
   const resume = () => {

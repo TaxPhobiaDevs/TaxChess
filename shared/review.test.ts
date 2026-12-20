@@ -32,6 +32,22 @@ describe('review', () => {
     const review = reviewGame(uci, [...uci.slice(0, 8).map(() => result(60)), result(200, 'f3e5'), result(200)]);
     expect(review.classes.at(-1)).toBe('brilliant');
   });
+  it('calls walking into mate in one a blunder, even in a lost game or in the book', () => {
+    const mated = (mate: number): SearchResult => ({ best: null, lines: [{ multipv: 1, depth: 10, score: { mate }, pv: [] }] });
+    const fool = ['f2f3', 'e7e5', 'g2g4'];
+    expect(reviewGame(fool, [result(0), result(-50), result(-60), mated(-1)]).classes[2]).toBe('blunder');
+    expect(reviewGame(fool, [result(0), result(-1400), result(-1450), mated(-1)]).classes[2]).toBe('blunder');
+    const book = { 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b': '', 'rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w': '', 'rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b': '' };
+    expect(reviewGame(fool, [result(0), result(-50), result(-60), mated(-1)], book).classes).toEqual(['book', 'book', 'blunder']);
+  });
+  it('does not call an even trade or a piece lost anyway brilliant', () => {
+    // Bxc6 gives a bishop for a knight.
+    const trade = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5c6'];
+    expect(reviewGame(trade, [...trade.slice(1).map(() => result(60)), result(60, 'b5c6'), result(60)]).classes.at(-1)).toBe('best');
+    // The pawn on d4 forks the bishop and the knight: one falls whatever White plays.
+    const fork = ['d2d3', 'd7d5', 'c1e3', 'e7e5', 'b1c3', 'd5d4', 'h2h3'];
+    expect(reviewGame(fork, [...fork.slice(1).map(() => result(60)), result(60, 'h2h3'), result(60)]).classes.at(-1)).toBe('best');
+  });
   it('flags engine-like play only with enough moves out of the book', () => {
     const shuffle = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
     const game = (rounds: number) => Array.from({ length: rounds }, () => shuffle).flat();
