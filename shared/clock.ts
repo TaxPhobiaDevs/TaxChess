@@ -9,8 +9,11 @@ export interface ClockState {
   incrementMs: number;
 }
 
-/** Plies played before the clock starts: both sides get a free first move (abort window). */
-export const CLOCK_START_PLY = 2;
+/** Plies played before the clock starts: it starts for both sides as soon as White makes the first move. */
+export const CLOCK_START_PLY = 1;
+
+/** Plies during which either side can still abort, or idle into an abort, instead of losing. */
+export const ABORT_PLY = 2;
 
 /** Idle limit before the first two moves, after which the game is aborted. */
 export const FIRST_MOVE_TIMEOUT_MS = 60_000;
@@ -51,5 +54,5 @@ export function fallenFlag(state: ClockState, ply: number, now: number): Color |
 
 /** True if the side to move has not moved within the abort window before the clock starts. */
 export function firstMoveExpired(state: ClockState, ply: number, now: number): boolean {
-  return ply < CLOCK_START_PLY && state.turnStartedAt !== null && now - state.turnStartedAt >= FIRST_MOVE_TIMEOUT_MS;
+  return ply < ABORT_PLY && state.turnStartedAt !== null && now - state.turnStartedAt >= FIRST_MOVE_TIMEOUT_MS;
 }
