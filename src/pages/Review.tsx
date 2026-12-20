@@ -9,7 +9,8 @@ import {
   type ImportedGame, type LinkedAccounts, type ListedGame,
 } from '@/review-import/imports';
 import { Spinner, useToast } from '@/ui/common';
-import { IconLink, IconLogin, IconRefresh, IconReview, IconTrash, IconUpload } from '@/ui/icons';
+import { BrandIcon } from '@/ui/brands';
+import { IconLogin, IconRefresh, IconReview, IconTrash, IconUpload } from '@/ui/icons';
 import { GameList } from './GameList';
 
 type Site = 'chesscom' | 'lichess';
@@ -59,7 +60,7 @@ export default function Review() {
       <div className="review-sources" role="group" aria-label="Da dove importare la partita">
         {(['pgn', 'chesscom', 'lichess'] as const).map((value) => (
           <button key={value} type="button" className="btn btn-lg" aria-pressed={tab === value} aria-controls="review-import" onClick={() => setTab(tab === value ? null : value)}>
-            {value === 'pgn' ? <IconUpload size={22} /> : <IconLink size={22} />}{value === 'pgn' ? 'PGN' : SITES[value]}
+            {value === 'pgn' ? <IconUpload size={22} /> : <BrandIcon site={value} size={22} />}{value === 'pgn' ? 'PGN' : SITES[value]}
           </button>
         ))}
       </div>
@@ -153,6 +154,12 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
   const more = useRef<string[] | number | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const loading = useRef(0);
+  /** Chess.com game id waiting for a player's name: the public API finds games only through a player's archive. */
+  const [playerFor, setPlayerFor] = useState<string | null>(null);
+  const [player, setPlayer] = useState('');
+  const [ownSearch, setOwnSearch] = useState<'running' | 'missing' | null>(null);
+  const [searching, setSearching] = useState(false);
+  const linkRun = useRef(0);
 
   const loadPage = useCallback(async (user: string, reset: boolean) => {
     const run = ++loading.current;
@@ -188,35 +195,52 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
     else { loading.current++; setGames(null); setBusy(false); }
   }, [account, loadPage]);
 
+  const fail = (caught: unknown) => setError(caught instanceof Error ? caught.message : 'Import non riuscito.');
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = input.trim();
     setError(null);
     const lichess = site === 'lichess' ? parseLichessLink(value) : null;
     const chesscom = site === 'chesscom' ? parseChesscomLink(value) : null;
-    if (lichess || chesscom) {
-      setBusy(true);
+    if (lichess) {
+      setSearching(true);
       try {
-        if (lichess) {
-          const game = importListed(await lichessGame(lichess.id), account);
-          onOpen(lichess.color ? { ...game, viewerColor: lichess.color } : game);
-        } else if (!account) {
-          setError('Chess.com non dà la partita dal solo link: collega prima il tuo nome utente (o quello di uno dei due giocatori) e incolla di nuovo il link.');
-        } else {
-          const row = await findChesscomGame(chesscom!, account);
-          if (row) onOpen(importListed(row, account));
-          else setError(`Non trovo la partita negli ultimi 12 mesi di ${account}.`);
-        }
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'Import non riuscito.');
-      } finally {
-        setBusy(false);
-      }
+        const game = importListed(await lichessGame(lichess.id), account);
+        onOpen(lichess.color ? { ...game, viewerColor: lichess.color } : game);
+      } catch (caught) { fail(caught); } finally { setSearching(false); }
+      return;
+    }
+    if (chesscom) {
+      // The player's field shows at once; the linked account is searched meanwhile, as most pasted links are the user's own games.
+      setPlayerFor(chesscom);
+      const run = ++linkRun.current;
+      if (!account) { setOwnSearch(null); return; }
+      setOwnSearch('running');
+      const row = await findChesscomGame(chesscom, account).catch(() => null);
+      if (run !== linkRun.current) return;
+      if (row) onOpen(importListed(row, account)); else setOwnSearch('missing');
       return;
     }
     if (isUsername(value)) { onLink(value); setInput(''); return; }
     setError(`Scrivi un nome utente ${name} o incolla il link di una partita.`);
   };
+
+  const findByPlayer = async (event: FormEvent) => {
+    event.preventDefault();
+    const id = playerFor;
+    const who = player.trim();
+    if (!id || !isUsername(who)) { setError('Scrivi il nome utente Chess.com di uno dei due giocatori.'); return; }
+    setError(null);
+    setSearching(true);
+    try {
+      const row = await findChesscomGame(id, who);
+      if (row) { linkRun.current++; onOpen(importListed(row, account)); }
+      else setError(`Non trovo la partita negli ultimi 12 mesi di ${who}: controlla il nome.`);
+    } catch (caught) { fail(caught); } finally { setSearching(false); }
+  };
+
+  const resetLink = () => { linkRun.current++; setPlayerFor(null); setOwnSearch(null); setError(null); };
 
   const me = account?.toLowerCase();
   return (
@@ -225,9 +249,23 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
         <label htmlFor={`${site}-input`} className="visually-hidden">Link della partita o nome utente {name}</label>
         <input id={`${site}-input`} className="field" value={input} autoComplete="off" spellCheck={false}
           placeholder={account ? `Link di una partita ${name}` : `Nome utente ${name} o link di una partita`}
-          aria-invalid={Boolean(error)} aria-describedby={error ? `${site}-error` : undefined} onChange={(event) => { setInput(event.target.value); setError(null); }} />
-        <button type="submit" className="btn btn-primary" disabled={!input.trim() || busy}>{account ? 'Importa' : 'Collega'}</button>
+          aria-invalid={Boolean(error)} aria-describedby={error ? `${site}-error` : undefined} onChange={(event) => { setInput(event.target.value); resetLink(); }} />
+        <button type="submit" className="btn btn-primary" disabled={!input.trim() || searching}>{account ? 'Importa' : 'Collega'}</button>
       </form>
+      {playerFor && (
+        <form className="review-player" onSubmit={(event) => void findByPlayer(event)}>
+          <label htmlFor="chesscom-player">
+            {ownSearch === 'running' && <span className="muted">Cerco tra le partite di {account}… </span>}
+            {ownSearch === 'missing' && <span className="muted">Non è tra le partite di {account}. </span>}
+            Se è di un altro giocatore, scrivi il nome del bianco o del nero: Chess.com trova una partita solo dall'archivio di chi l'ha giocata.
+          </label>
+          <div className="link-box">
+            <input id="chesscom-player" className="field" value={player} autoComplete="off" spellCheck={false} autoFocus placeholder="Nome utente del bianco o del nero"
+              onChange={(event) => { setPlayer(event.target.value); setError(null); }} />
+            <button type="submit" className="btn btn-primary" disabled={!player.trim() || searching}>{searching ? <Spinner /> : 'Cerca'}</button>
+          </div>
+        </form>
+      )}
       {error && <p id={`${site}-error`} className="field-error" role="alert">{error}</p>}
       {account ? (
         <div className="review-account">

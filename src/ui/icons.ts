@@ -1,4 +1,4 @@
-// The only icon source in the app: Solar (https://github.com/480-Design/Solar-Icon-Set), Linear style.
+// The only icon source in the app: Solar (https://github.com/480-Design/Solar-Icon-Set), Linear style. Site logos: ui/brands.tsx.
 // Navigation, time controls and the review use the filled (Bold) style.
 export {
   BoltBoldIcon as IconBullet,
