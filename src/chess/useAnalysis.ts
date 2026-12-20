@@ -3,11 +3,13 @@ import { analysisStrength, ENGINE_VERSION, type EngineKind, type SearchResult, t
 import type { Color } from '@shared/clock';
 import type { GameWithPlayers, PublicProfile } from '@shared/types';
 import { useAuth } from '@/lib/auth';
+import { engineCount } from '@/lib/engine-count';
 import { useSettings } from '@/lib/settings';
 import { loadImport, type ImportedGame } from '@/review-import/imports';
 import { useToast } from '@/ui/common';
 import { fetchSharedAnalysis, loadOwnAnalysis, saveOwnAnalysis, shareAnalysis, type SharedAnalysis } from './analyses';
-import { Engine, engineStorageAvailable, installEngine, isInstalled, terminalResult } from './engine';
+import { analysePositions } from './analyse-positions';
+import { engineStorageAvailable, installEngine, isInstalled } from './engine';
 import { buildPositions } from './positions';
 import { fetchGame } from './useGame';
 
@@ -34,7 +36,7 @@ const ownKey = (game: ReviewGame, imported: boolean) => (imported ? `import-${ga
 
 export type Run =
   | { step: 'installing'; progress: number }
-  | { step: 'analysing'; results: SearchResult[] };
+  | { step: 'analysing'; results: Array<SearchResult | undefined> };
 
 /**
  * A game with its analyses: the shared one, which is the most precise anyone made, and the viewer's own.
@@ -59,8 +61,8 @@ export function useAnalysis(id: string, imported = false) {
   const analyse = useCallback(async (target: ReviewGame) => {
     stopRun.current?.();
     let stopped = false;
-    let engine: Engine | null = null;
-    stopRun.current = () => { stopped = true; engine?.terminate(); setRun(null); };
+    const controller = new AbortController();
+    stopRun.current = () => { stopped = true; controller.abort(); setRun(null); };
     setError(null);
     try {
       let kind: EngineKind = wantedEngine;
@@ -71,15 +73,9 @@ export function useAnalysis(id: string, imported = false) {
       }
       if (stopped) return;
       setRun({ step: 'analysing', results: [] });
-      engine = await Engine.create(kind);
-      if (stopped) { engine.terminate(); return; }
-      const results: SearchResult[] = [];
-      for (const { fen } of buildPositions(target.uci)) {
-        // Two lines: the gap between them tells an only move from an easy one.
-        results.push(terminalResult(fen) ?? await engine.search(fen, { depth, multipv: 2 }));
-        if (stopped) return;
-        setRun({ step: 'analysing', results: [...results] });
-      }
+      const results = await analysePositions(buildPositions(target.uci).map(({ fen }) => fen), {
+        kind, depth, count: engineCount(kind), signal: controller.signal, onProgress: (done) => setRun({ step: 'analysing', results: done }),
+      });
       const analysis: StoredAnalysis = { engine: kind, version: ENGINE_VERSION, depth, results };
       setOwn(analysis);
       setSource('own');
@@ -87,7 +83,6 @@ export function useAnalysis(id: string, imported = false) {
     } catch (caught) {
       if (!stopped) setError(caught instanceof Error ? caught.message : 'Analisi non riuscita.');
     } finally {
-      engine?.terminate();
       if (!stopped) setRun(null);
     }
   }, [wantedEngine, depth, imported]);

@@ -6,6 +6,7 @@ import type { UserSettings } from '@shared/types';
 import { Board } from '@/chess/Board';
 import { ENGINES, engineStorageAvailable, installEngine, isInstalled, removeEngine } from '@/chess/engine';
 import { BOARD_THEMES, PIECE_SETS } from '@/lib/appearance';
+import { automaticEngineCount, MAX_ENGINES, readEngineCount, saveEngineCount } from '@/lib/engine-count';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
 import { play, unlockAudio } from '@/lib/sound';
@@ -130,6 +131,9 @@ function EnginePanel() {
   const toast = useToast();
   const [installed, setInstalled] = useState<Record<EngineKind, boolean>>({ lite: false, full: false });
   const [progress, setProgress] = useState<Record<EngineKind, number | null>>({ lite: null, full: null });
+  const [count, setCount] = useState(readEngineCount);
+  const running = count || automaticEngineCount(settings.engine);
+  const memory = running * ENGINES[settings.engine].memory;
   const aborts = useRef<Partial<Record<EngineKind, AbortController>>>({});
   const supported = engineStorageAvailable();
 
@@ -187,6 +191,9 @@ function EnginePanel() {
         </div>
       ))}
       <Slider label="Profondità di analisi" value={settings.analysisDepth} min={MIN_DEPTH} max={MAX_DEPTH} format={String} onChange={(value) => update({ analysisDepth: value })} />
+      <Slider label="Motori in parallelo" value={count} min={0} max={MAX_ENGINES} format={(value) => (value ? String(value) : `Automatico (${automaticEngineCount(settings.engine)})`)}
+        onChange={(value) => { setCount(value); saveEngineCount(value); }} />
+      <p className="muted small">Analizzano più mosse insieme. Memoria durante l'analisi: circa {memory < 1000 ? `${memory} MB` : `${(memory / 1000).toFixed(1).replace('.', ',')} GB`}. Vale solo per questo dispositivo.</p>
     </section>
   );
 }

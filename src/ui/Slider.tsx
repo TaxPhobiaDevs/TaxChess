@@ -20,6 +20,8 @@ export function Slider({ label, value, min, max, step = 1, format, onChange, onR
     <label className={`slider ${disabled ? 'is-disabled' : ''}`}>
       <span className="slider-head"><span>{label}</span><output className="tnum">{format(value)}</output></span>
       <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-valuetext={format(value)}
+        // The label element names its first field, which is the output.
+        aria-label={typeof label === 'string' ? label : undefined}
         style={{ '--fill': fill } as CSSProperties}
         onChange={(event) => onChange(Number(event.target.value))} onPointerUp={onRelease} />
     </label>

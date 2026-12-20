@@ -1,12 +1,14 @@
 import { Chess } from 'chess.js';
 import { PV_LENGTH, type EngineKind, type EngineLine, type SearchResult } from '@shared/analysis';
 
-interface EngineFiles { label: string; js: string; wasm: string; size: number; megabytes: string }
+interface EngineFiles { label: string; js: string; wasm: string; size: number; megabytes: string;
+  /** Memory one running engine takes, in MB, as measured with the default hash. */
+  memory: number }
 
 export const ENGINES: Record<EngineKind, EngineFiles> = {
-  lite: { label: 'Stockfish 19 Lite', js: '/engines/stockfish-19-lite-single.js', wasm: '/engines/stockfish-19-lite-single.wasm', size: 1_845_971, megabytes: '1,8 MB' },
+  lite: { label: 'Stockfish 19 Lite', js: '/engines/stockfish-19-lite-single.js', wasm: '/engines/stockfish-19-lite-single.wasm', size: 1_845_971, megabytes: '1,8 MB', memory: 135 },
   // The full network is ~95 MB, too big to ship with the site: it is fetched once from the npm CDN and kept in the browser.
-  full: { label: 'Stockfish 19 Full', js: '/engines/stockfish-19-single.js', wasm: 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.wasm', size: 99_169_054, megabytes: '95 MB' },
+  full: { label: 'Stockfish 19 Full', js: '/engines/stockfish-19-single.js', wasm: 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.wasm', size: 99_169_054, megabytes: '95 MB', memory: 420 },
 };
 
 /** Shallower evaluations jump around too much to be shown. */
@@ -69,10 +71,15 @@ export class Engine {
   private worker: Worker;
   private listeners = new Set<(line: string) => void>();
   private objectUrl: string;
+  private fail: (error: Error) => void = () => undefined;
+  /** Never resolves; rejects when the engine crashes or is closed, so nobody waits for an answer that will not come. */
+  private gone = new Promise<never>((_, reject) => { this.fail = reject; });
 
   private constructor(worker: Worker, objectUrl: string, readonly kind: EngineKind) {
     this.worker = worker;
     this.objectUrl = objectUrl;
+    this.gone.catch(() => undefined);
+    worker.onerror = () => this.fail(new Error('Il motore si è fermato, forse per poca memoria.'));
     worker.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== 'string') return;
       for (const listener of this.listeners) listener(event.data);
@@ -86,7 +93,12 @@ export class Engine {
     const objectUrl = URL.createObjectURL(await cached.blob());
     const worker = new Worker(`${files.js}#${encodeURIComponent(objectUrl)}`);
     const engine = new Engine(worker, objectUrl, kind);
-    await engine.handshake();
+    try {
+      await Promise.race([engine.handshake(), engine.gone]);
+    } catch (error) {
+      engine.terminate();
+      throw error;
+    }
     return engine;
   }
 
@@ -116,7 +128,7 @@ export class Engine {
   search(fen: string, options: { depth: number; multipv?: number; onUpdate?: (result: SearchResult) => void }): Promise<SearchResult> {
     const multipv = options.multipv ?? 1;
     const whiteToMove = new Chess(fen).turn() === 'w';
-    return new Promise((resolve) => {
+    const answer = new Promise<SearchResult>((resolve) => {
       const lines = new Map<number, EngineLine>();
       const sorted = () => [...lines.values()].sort((a, b) => a.multipv - b.multipv);
       let reportedDepth = LIVE_MIN_DEPTH - 1;
@@ -145,6 +157,7 @@ export class Engine {
       this.worker.postMessage(`position fen ${fen}`);
       this.worker.postMessage(`go depth ${options.depth}`);
     });
+    return Promise.race([answer, this.gone]);
   }
 
   stop() {
@@ -152,6 +165,7 @@ export class Engine {
   }
 
   terminate() {
+    this.fail(new Error('Motore chiuso'));
     this.listeners.clear();
     this.worker.terminate();
     URL.revokeObjectURL(this.objectUrl);
