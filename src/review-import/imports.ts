@@ -243,8 +243,17 @@ export async function chesscomArchives(username: string): Promise<string[]> {
   return (((await response.json()) as { archives?: string[] }).archives ?? []).slice().reverse();
 }
 
+const MISSING_MONTH = 'Mese non trovato su Chess.com.';
+
 export async function chesscomMonth(archive: string): Promise<ListedGame[]> {
-  const response = await request(archive, 'application/json', 'Mese non trovato su Chess.com.');
+  let response: Response;
+  try {
+    response = await request(archive, 'application/json', MISSING_MONTH);
+  } catch (caught) {
+    // Chess.com can list a month whose archive answers 404 (seen on magnuscarlsen, 2026/12): it holds no games we can read.
+    if (caught instanceof Error && caught.message === MISSING_MONTH) return [];
+    throw caught;
+  }
   return mapChesscomMonth(((await response.json()) as { games?: ChesscomGame[] }).games ?? []);
 }
 

@@ -181,6 +181,15 @@ describe('findChesscomGame', () => {
     expect(read).toHaveLength(2);
   });
 
+  it('skips a listed month that answers 404', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/archives')) return new Response(JSON.stringify({ archives: ['month/0', 'month/1', 'month/missing'] }));
+      if (url.endsWith('/missing')) return new Response('', { status: 404 });
+      return new Response(JSON.stringify({ games: months[Number(url.split('/').pop())] }));
+    });
+    expect((await findChesscomGame({ id: '104', daily: false }, 'a'))?.key).toBe('chesscom-104');
+  });
+
   it('reads daily games month by month', async () => {
     stub();
     expect((await findChesscomGame({ id: '5', daily: true }, 'a'))?.key).toBe('chesscom-5');
