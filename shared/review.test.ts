@@ -16,6 +16,11 @@ describe('review', () => {
     const review = reviewGame(['f2f3', 'e7e5'], [result(30, 'e2e4'), result(-400, 'e7e5'), result(-410)]);
     expect(review.classes).toEqual(['blunder', 'best']);
     expect(review.accuracy.white).toBeLessThan(review.accuracy.black);
+    // Like Chess.com, accuracy ignores the ratings, and one blunder in one move sinks it.
+    const rated = reviewGame(['f2f3', 'e7e5'], [result(30, 'e2e4'), result(-400, 'e7e5'), result(-410)], {}, { white: 800, black: 2400 });
+    expect(rated.accuracy).toEqual(review.accuracy);
+    expect(review.accuracy.black).toBe(100);
+    expect(review.accuracy.white).toBeLessThan(5);
   });
   it('does not punish a move that keeps the evaluation', () => {
     const review = reviewGame(['e2e4'], [result(30, 'd2d4'), result(28)]);
