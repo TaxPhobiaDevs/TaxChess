@@ -126,7 +126,8 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
       orientation,
       // While premoving the board believes it is the player's turn: the queue, not chessground, holds the moves.
       turnColor: premoving ? playerColor : turn,
-      check: check && !queue.length,
+      // A colour, not true: true would mark the king of turnColor, which is the player's own while premoving.
+      check: check && !queue.length ? turn : false,
       lastMove: (lastMoveKeys ? lastMoveKeys.split(' ') : undefined) as Key[] | undefined,
       coordinates: settings.coordinates,
       animation: { enabled: settings.animation !== 'off', duration: ANIMATION_MS[settings.animation] },

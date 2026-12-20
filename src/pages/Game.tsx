@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Link, useNavigate, useParams } from 'react-router';
-import { fallenFlag, firstMoveExpired, remainingMs, type Color } from '@shared/clock';
+import { CLOCK_START_PLY, fallenFlag, firstMoveExpired, remainingMs, type Color } from '@shared/clock';
 import { legalDests } from '@shared/game-rules';
 import { CATEGORY_LABEL, formatControl } from '@shared/time-controls';
 import type { GameWithPlayers } from '@shared/types';
@@ -88,8 +88,9 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
     turnStartedAt: game.turn_started_at ? Date.parse(game.turn_started_at) : null,
   };
   const now = serverNow();
-  const remaining = (color: Color) => (active ? remainingMs(clockState, color, now) : color === 'white' ? game.white_ms : game.black_ms);
-  const clockRunning = active && game.ply >= 2;
+  const clockRunning = active && game.ply >= CLOCK_START_PLY;
+  // Before White's first move the server charges no time, so the clocks must not tick either.
+  const remaining = (color: Color) => (clockRunning ? remainingMs(clockState, color, now) : color === 'white' ? game.white_ms : game.black_ms);
   const claimable = active && (fallenFlag(clockState, game.ply, now) !== null || firstMoveExpired(clockState, game.ply, now));
   useEffect(() => {
     if (!claimable) return;
