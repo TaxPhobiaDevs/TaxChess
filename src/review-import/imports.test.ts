@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   addImport, formatTimeControl, importListed, importPgn, isUsername, mapChesscomMonth, mapLichessGame, MAX_IMPORTS,
-  parseChesscomLink, parseLichessLink, parsePgn, type ChesscomGame, type ImportedGame, type LichessGame,
+  parseChesscomLink, parseLichessLink, parsePgn, passedLiveGame, type ChesscomGame, type ImportedGame, type ListedGame, type LichessGame,
 } from './imports';
+
+describe('passedLiveGame', () => {
+  const row = (url: string) => ({ key: `chesscom-${url.split('/').pop()}`, url }) as ListedGame;
+  it('stops only on a live game older than the link', () => {
+    const month = [row('https://www.chess.com/game/live/150'), row('https://www.chess.com/game/daily/5')];
+    expect(passedLiveGame('200', month)).toBe(true);
+    expect(passedLiveGame('100', month)).toBe(false);
+    expect(passedLiveGame('100', [row('https://www.chess.com/game/daily/5')])).toBe(false);
+  });
+});
 
 const SCHOLAR = `[Event "Live Chess"]
 [Site "Chess.com"]

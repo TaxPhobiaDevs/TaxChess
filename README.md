@@ -18,7 +18,7 @@ React 19, TypeScript, Vite, Vercel Functions, Supabase (stesso progetto di TaxCl
 - **Sfide:** ricerca rapida per ritmo, oppure sfida privata con link (`/c/<id>`). Classificate (Glicko-2 separato per Bullet, Blitz, Rapid, Classica) o amichevoli.
 - **Revisione condivisa:** la prima analisi di una partita viene salvata in `chess_analyses` e la vedono tutti. Il server tiene solo la più precisa (`analysisStrength` in `shared/analysis.ts`: profondità, più 4 per il motore Full); quella fatta con le proprie impostazioni resta nel browser. Le aperture vengono da lichess-org/chess-openings (CC0), rigenerabili con `scripts/build-openings.mjs`.
 - **Analisi:** Stockfish gira nel browser. Il Lite (1,8 MB) è incluso nel sito e si salva in Cache Storage alla prima analisi; il Full (95 MB) si scarica dalle impostazioni da unpkg e resta nel browser.
-- **Game Review:** `/review` apre la revisione di una partita da PGN, da un link Chess.com o Lichess, o dalla lista di un account collegato per nome utente. Le API pubbliche di Chess.com e Lichess si chiamano dal browser; partite importate e account collegati restano in localStorage, l'analisi in Cache Storage come le altre.
+- **Game Review:** `/review` apre la revisione di una partita da PGN, da un link Chess.com o Lichess, o dalla lista di un account collegato per nome utente. Un link Chess.com di una partita non tua chiede il nome di uno dei due giocatori: l'API pubblica trova le partite solo dall'archivio mensile di un giocatore. Le API pubbliche di Chess.com e Lichess si chiamano dal browser; partite importate e account collegati restano in localStorage, l'analisi in Cache Storage come le altre.
 
 ## Configurazione
 

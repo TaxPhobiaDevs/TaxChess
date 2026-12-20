@@ -243,10 +243,21 @@ export async function chesscomMonth(archive: string): Promise<ListedGame[]> {
 }
 
 /** Chess.com has no public "PGN of a game" endpoint: the game is looked for in its players' recent months. */
+const liveId = (game: ListedGame) => (game.url.includes('/live/') ? Number(game.key.slice('chesscom-'.length)) : NaN);
+
+/** Whether a month without the game proves it is not in older months: live ids grow over time, so a live game older than it ends the search. */
+export const passedLiveGame = (id: string, month: ListedGame[]) => month.some((game) => liveId(game) < Number(id));
+
 export async function findChesscomGame(id: string, username: string, months = 12): Promise<ListedGame | null> {
+  let passed = false;
   for (const archive of (await chesscomArchives(username)).slice(0, months)) {
-    const found = (await chesscomMonth(archive)).find((game) => game.key === `chesscom-${id}`);
+    const month = await chesscomMonth(archive);
+    const found = month.find((game) => game.key === `chesscom-${id}`);
     if (found) return found;
+    // One more month after the stop: archives go by end date, so a game across midnight can sit in the month before.
+    // shortcut: daily ids are a separate, much smaller sequence, so a daily link never stops early and reads every month.
+    if (passed) return null;
+    passed = passedLiveGame(id, month);
   }
   return null;
 }
