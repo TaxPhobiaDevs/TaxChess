@@ -266,7 +266,7 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
           <label htmlFor="chesscom-player">
             {autoSearch?.state === 'running' && <span className="muted">Cerco tra le partite di {autoSearch.who}… </span>}
             {autoSearch?.state === 'missing' && <span className="muted">Non è tra le partite di {autoSearch.who}. </span>}
-            Se è di un altro giocatore, scrivi il nome del bianco o del nero: Chess.com trova una partita solo dall'archivio di chi l'ha giocata.
+            Scrivi il nome di uno dei due giocatori.
           </label>
           <div className="link-box">
             <input id="chesscom-player" className="field" value={player} autoComplete="off" spellCheck={false} autoFocus placeholder="Nome utente del bianco o del nero"
