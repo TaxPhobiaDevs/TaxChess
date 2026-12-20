@@ -246,8 +246,7 @@ textarea.field { resize: vertical; font: 14px/1.5 ui-monospace, SFMono-Regular, 
 .board-wrap { position: relative; }
 .board-frame { width: 100%; aspect-ratio: 1; position: relative; touch-action: none; }
 .board-frame > .cg-wrap { width: 100%; height: 100%; }
-/* The patched chessground places the pieces in units of this container. */
-.cg-wrap cg-container { border-radius: 8px; overflow: hidden; container-type: size; }
+.cg-wrap cg-container { border-radius: 8px; overflow: hidden; }
 .strip { display: flex; align-items: center; gap: 12px; height: 56px; }
 .strip-info { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .strip-name { font-weight: 800; display: flex; align-items: center; gap: 8px; min-width: 0; }
