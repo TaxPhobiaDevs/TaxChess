@@ -4,7 +4,6 @@ import { legalDests } from '@shared/game-rules';
 import { Link, useParams } from 'react-router';
 import type { EngineSetup, SearchResult } from '@shared/analysis';
 import type { Color } from '@shared/clock';
-import type { GameWithPlayers } from '@shared/types';
 import { Board } from '@/chess/Board';
 import type { Mark } from '@/chess/BoardMarks';
 import { ClassIcon } from '@/chess/ClassIcon';
@@ -13,7 +12,7 @@ import { EvalGraph } from '@/chess/EvalGraph';
 import { MoveList, MoveText } from '@/chess/MoveList';
 import { buildPositions } from '@/chess/positions';
 import { CLASS_LABEL, CLASS_ORDER, CLASS_SENTENCE, formatScore, reviewGame, winPercent, type MoveClass, type OpeningBook, type Review } from '@/chess/review';
-import { useAnalysis } from '@/chess/useAnalysis';
+import { useAnalysis, type ReviewGame } from '@/chess/useAnalysis';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
@@ -62,12 +61,13 @@ interface Branch {
 
 const describe = ({ engine, depth }: EngineSetup) => `${ENGINES[engine].label}, profondità ${depth}`;
 
-export default function Analysis() {
+/** The review of a TaxChess game, or with `imported` of a game imported in Game Review. */
+export default function Analysis({ imported = false }: { imported?: boolean }) {
   const { id = '' } = useParams();
   const { settings } = useSettings();
   const { session } = useAuth();
-  useDocumentTitle('Analisi · TaxChess');
-  const { game, state, supported, run, error, shared, own, source, setSource, shown, analyse, stop, canImprove } = useAnalysis(id);
+  useDocumentTitle(imported ? 'Game Review · TaxChess' : 'Analisi · TaxChess');
+  const { game, state, supported, run, error, shared, own, source, setSource, shown, analyse, stop, canImprove } = useAnalysis(id, imported);
   const book = useOpeningBook();
   const [view, setView] = useState<'summary' | 'moves'>('summary');
   const [index, setIndex] = useState(0);
@@ -121,7 +121,11 @@ export default function Analysis() {
 
   if (state === 'loading') return <div className="page empty"><Spinner /></div>;
   if (state === 'error') return <div className="page empty"><Scene name="loss" /><p>Non riesco a caricare la partita. Controlla la connessione.</p><button type="button" className="btn" onClick={() => window.location.reload()}>Riprova</button></div>;
-  if (state === 'missing' || !game) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Partita non trovata</h1><Link className="btn" to="/">Torna alla lobby</Link></div>;
+  if (state === 'missing' || !game) return (
+    <div className="page empty"><Scene name="lost" /><h1 className="page-title">Partita non trovata</h1>
+      {imported && <p>Le partite importate restano solo in questo browser: importala di nuovo.</p>}
+      {imported ? <Link className="btn btn-primary" to="/review">Torna a Game Review</Link> : <Link className="btn" to="/">Torna alla lobby</Link>}</div>
+  );
   if (game.status === 'active') return <div className="page empty"><Scene name="versus" /><h1 className="page-title">Partita in corso</h1><p>L'analisi è disponibile a partita finita.</p><Link className="btn btn-primary" to={`/game/${game.id}`}>Vai alla partita</Link></div>;
   if (!supported && !shown) return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Browser non supportato</h1><p>Nessuno ha ancora analizzato questa partita e questo browser non può farlo: servono WebAssembly e Cache Storage.</p></div>;
 
@@ -131,7 +135,7 @@ export default function Analysis() {
   const { classes, opening } = (branch ? branchReview : review) ?? {};
   const line = results[index]?.lines[0];
   const winWhite = line ? winPercent(line.score) : 50;
-  const iAmBlack = session?.user.id === game.black_id;
+  const iAmBlack = game.viewerColor ? game.viewerColor === 'black' : session?.user.id === game.black_id;
   const orientation: Color = iAmBlack !== flipped ? 'black' : 'white';
   const position = positions[index];
   const chessHere = new Chess(position.fen);
@@ -191,10 +195,12 @@ export default function Analysis() {
           <div className="review-title">
             {view === 'moves' && <button type="button" className="btn btn-icon" onClick={() => { resume(); setView('summary'); }} aria-label="Torna al riepilogo"><IconPrev size={20} /></button>}
             <h1>Revisione partita</h1>
-            <div className="seg" role="radiogroup" aria-label="Quale analisi vedere">
-              <button type="button" role="radio" aria-checked={Boolean(shared) && source === 'shared'} disabled={!shared} title="La più precisa fatta finora da chiunque" onClick={() => setSource('shared')}>Migliore</button>
-              <button type="button" role="radio" aria-checked={Boolean(own) && source === 'own'} disabled={!own} title="Quella fatta con le tue impostazioni" onClick={() => setSource('own')}>Mia</button>
-            </div>
+            {!imported && (
+              <div className="seg" role="radiogroup" aria-label="Quale analisi vedere">
+                <button type="button" role="radio" aria-checked={Boolean(shared) && source === 'shared'} disabled={!shared} title="La più precisa fatta finora da chiunque" onClick={() => setSource('shared')}>Migliore</button>
+                <button type="button" role="radio" aria-checked={Boolean(own) && source === 'own'} disabled={!own} title="Quella fatta con le tue impostazioni" onClick={() => setSource('own')}>Mia</button>
+              </div>
+            )}
           </div>
           <div className="engine-state" role="status">
             {run?.step === 'installing' ? <Progress label="Scarico il motore (una volta sola)…" done={run.progress} of={1} />
@@ -283,7 +289,7 @@ function Progress({ label, done, of }: { label: string; done: number; of: number
   );
 }
 
-function Summary({ game, review }: { game: GameWithPlayers; review: Review | null }) {
+function Summary({ game, review }: { game: ReviewGame; review: Review | null }) {
   const [explained, setExplained] = useState<Color | null>(null);
   const accuracy = (color: Color) => (
     <span className="accuracy">
