@@ -97,8 +97,14 @@ export function importPgn(text: string, source: ImportSource = 'pgn', url: strin
 
 // ---------------------------------------------------------------- Links
 
-export function parseChesscomLink(text: string): string | null {
-  return /chess\.com\/(?:[a-z]{2}\/)?(?:game\/(?:live|daily)\/|live\/game\/|daily\/game\/|analysis\/game\/(?:live|daily)\/|game\/)(\d+)/i.exec(text)?.[1] ?? null;
+export interface ChesscomLink { id: string; daily: boolean; player: string | null }
+
+/** Reads a Chess.com game link; `?username=` (links opened from a player's game list) names whose archive holds it. */
+export function parseChesscomLink(text: string): ChesscomLink | null {
+  const match = /chess\.com\/(?:[a-z]{2}\/)?(?:game\/(live|daily)\/|live\/game\/|(daily)\/game\/|analysis\/game\/(live|daily)\/|game\/)(\d+)/i.exec(text);
+  if (!match) return null;
+  const player = /[?&]username=([^&#\s]+)/i.exec(text)?.[1];
+  return { id: match[4], daily: (match[1] ?? match[2] ?? match[3])?.toLowerCase() === 'daily', player: player && isUsername(player) ? player : null };
 }
 
 export function parseLichessLink(text: string): { id: string; color: Color | null } | null {
@@ -242,22 +248,39 @@ export async function chesscomMonth(archive: string): Promise<ListedGame[]> {
   return mapChesscomMonth(((await response.json()) as { games?: ChesscomGame[] }).games ?? []);
 }
 
-/** Chess.com has no public "PGN of a game" endpoint: the game is looked for in its players' recent months. */
-const liveId = (game: ListedGame) => (game.url.includes('/live/') ? Number(game.key.slice('chesscom-'.length)) : NaN);
+const liveIds = (month: ListedGame[]) => month.filter((game) => game.url.includes('/live/')).map((game) => Number(game.key.slice('chesscom-'.length)));
 
-/** Whether a month without the game proves it is not in older months: live ids grow over time, so a live game older than it ends the search. */
-export const passedLiveGame = (id: string, month: ListedGame[]) => month.some((game) => liveId(game) < Number(id));
-
-export async function findChesscomGame(id: string, username: string, months = 12): Promise<ListedGame | null> {
-  let passed = false;
-  for (const archive of (await chesscomArchives(username)).slice(0, months)) {
-    const month = await chesscomMonth(archive);
-    const found = month.find((game) => game.key === `chesscom-${id}`);
+/**
+ * Chess.com has no public "PGN of a game" endpoint: the game is looked for in a player's monthly archives.
+ * Live ids grow over time, so a live game is found by halving the months, from the newest.
+ */
+export async function findChesscomGame(link: Pick<ChesscomLink, 'id' | 'daily'>, username: string): Promise<ListedGame | null> {
+  const archives = (await chesscomArchives(username)).reverse();
+  const key = `chesscom-${link.id}`;
+  const read = async (archive: string | undefined) => (archive ? (await chesscomMonth(archive)).find((game) => game.key === key) : undefined);
+  if (link.daily) {
+    // shortcut: daily ids follow a game's start, and a daily game can last months, so the last 24 months are read one by one.
+    for (const archive of archives.slice(-24).reverse()) {
+      const found = await read(archive);
+      if (found) return found;
+    }
+    return null;
+  }
+  const id = Number(link.id);
+  let low = 0;
+  let high = archives.length - 1;
+  let mid = high; // newest month first: most pasted links are recent games
+  while (low <= high) {
+    const month = await chesscomMonth(archives[mid]);
+    const found = month.find((game) => game.key === key);
     if (found) return found;
-    // One more month after the stop: archives go by end date, so a game across midnight can sit in the month before.
-    // shortcut: daily ids are a separate, much smaller sequence, so a daily link never stops early and reads every month.
-    if (passed) return null;
-    passed = passedLiveGame(id, month);
+    const ids = liveIds(month);
+    if (!ids.length) { archives.splice(mid, 1); high--; }
+    else if (id < Math.min(...ids)) high = mid - 1;
+    else if (id > Math.max(...ids)) low = mid + 1;
+    // Inside this month's ids: archives go by end time, so a game across midnight can sit in the month next to it.
+    else return (await read(archives[mid - 1])) ?? (await read(archives[mid + 1])) ?? null;
+    mid = Math.floor((low + high) / 2);
   }
   return null;
 }

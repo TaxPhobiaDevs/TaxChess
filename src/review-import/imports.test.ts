@@ -1,18 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addImport, formatTimeControl, importListed, importPgn, isUsername, mapChesscomMonth, mapLichessGame, MAX_IMPORTS,
-  parseChesscomLink, parseLichessLink, parsePgn, passedLiveGame, type ChesscomGame, type ImportedGame, type ListedGame, type LichessGame,
+  parseChesscomLink, parseLichessLink, parsePgn, findChesscomGame, type ChesscomGame, type ImportedGame, type LichessGame,
 } from './imports';
-
-describe('passedLiveGame', () => {
-  const row = (url: string) => ({ key: `chesscom-${url.split('/').pop()}`, url }) as ListedGame;
-  it('stops only on a live game older than the link', () => {
-    const month = [row('https://www.chess.com/game/live/150'), row('https://www.chess.com/game/daily/5')];
-    expect(passedLiveGame('200', month)).toBe(true);
-    expect(passedLiveGame('100', month)).toBe(false);
-    expect(passedLiveGame('100', [row('https://www.chess.com/game/daily/5')])).toBe(false);
-  });
-});
 
 const SCHOLAR = `[Event "Live Chess"]
 [Site "Chess.com"]
@@ -65,12 +55,21 @@ describe('parsePgn', () => {
 
 describe('links', () => {
   it('reads Chess.com game links', () => {
-    expect(parseChesscomLink('https://www.chess.com/game/live/123456789')).toBe('123456789');
-    expect(parseChesscomLink('https://www.chess.com/game/daily/987?move=3')).toBe('987');
-    expect(parseChesscomLink('chess.com/live/game/42')).toBe('42');
-    expect(parseChesscomLink('https://www.chess.com/it/game/live/77')).toBe('77');
-    expect(parseChesscomLink('https://www.chess.com/analysis/game/live/55?tab=review')).toBe('55');
+    const id = (link: string) => parseChesscomLink(link)?.id ?? null;
+    expect(id('https://www.chess.com/game/live/123456789')).toBe('123456789');
+    expect(id('chess.com/live/game/42')).toBe('42');
+    expect(id('https://www.chess.com/it/game/live/77')).toBe('77');
+    expect(id('https://www.chess.com/analysis/game/live/55?tab=review')).toBe('55');
+    expect(parseChesscomLink('https://www.chess.com/game/daily/987?move=3')).toEqual({ id: '987', daily: true, player: null });
+    expect(parseChesscomLink('chess.com/daily/game/12')?.daily).toBe(true);
     expect(parseChesscomLink('https://www.chess.com/member/alice')).toBeNull();
+  });
+
+  it('reads the player named in a Chess.com link', () => {
+    expect(parseChesscomLink('https://www.chess.com/game/live/190077965778?username=magnuscarlsen'))
+      .toEqual({ id: '190077965778', daily: false, player: 'magnuscarlsen' });
+    expect(parseChesscomLink('https://www.chess.com/game/live/1?move=4&username=Hikaru#x')?.player).toBe('Hikaru');
+    expect(parseChesscomLink('https://www.chess.com/game/live/1?username=%3Cscript')?.player).toBeNull();
   });
 
   it('reads Lichess game links', () => {
@@ -143,5 +142,47 @@ describe('formatTimeControl', () => {
     expect(formatTimeControl('1/86400')).toBe('1 g/mossa');
     expect(formatTimeControl('30')).toBe('30s');
     expect(formatTimeControl(null)).toBe('');
+  });
+});
+
+describe('findChesscomGame', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const game = (id: number, kind = 'live'): ChesscomGame => ({
+    url: `https://www.chess.com/game/${kind}/${id}`, pgn: '1. e4 e5', time_control: '60', end_time: id, rules: 'chess',
+    white: { username: 'a', result: 'win' }, black: { username: 'b', result: 'resigned' },
+  });
+  // 24 months, oldest first, ten live games each: month m holds live ids m*100 .. m*100+9; month 5 has only daily games.
+  const months = Array.from({ length: 24 }, (_, m) => (m === 5 ? [game(m, 'daily')] : Array.from({ length: 10 }, (_, i) => game(m * 100 + i))));
+  const read: string[] = [];
+  const stub = () => {
+    read.length = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      read.push(url);
+      const body = url.endsWith('/archives') ? { archives: months.map((_, m) => `month/${m}`) } : { games: months[Number(url.split('/').pop())] };
+      return new Response(JSON.stringify(body));
+    });
+  };
+
+  it('finds an old live game by halving the months', async () => {
+    stub();
+    expect((await findChesscomGame({ id: '304', daily: false }, 'a'))?.key).toBe('chesscom-304');
+    expect(read.length).toBeLessThanOrEqual(8); // month by month it would be 22
+    stub();
+    expect((await findChesscomGame({ id: '2305', daily: false }, 'a'))?.key).toBe('chesscom-2305');
+    expect(read).toHaveLength(2);
+  });
+
+  it('stops when the game is not there', async () => {
+    stub();
+    expect(await findChesscomGame({ id: '350', daily: false }, 'a')).toBeNull();
+    expect(read.length).toBeLessThanOrEqual(9);
+    stub();
+    expect(await findChesscomGame({ id: '99999', daily: false }, 'a')).toBeNull();
+    expect(read).toHaveLength(2);
+  });
+
+  it('reads daily games month by month', async () => {
+    stub();
+    expect((await findChesscomGame({ id: '5', daily: true }, 'a'))?.key).toBe('chesscom-5');
   });
 });

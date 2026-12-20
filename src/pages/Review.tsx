@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import {
   chesscomArchives, chesscomMonth, findChesscomGame, formatTimeControl, importListed, importPgn, isUsername, lichessGame, lichessGames,
-  listImports, loadAccounts, parseChesscomLink, parseLichessLink, removeImport, saveAccounts, saveImport,
+  listImports, loadAccounts, parseChesscomLink, type ChesscomLink, parseLichessLink, removeImport, saveAccounts, saveImport,
   type ImportedGame, type LinkedAccounts, type ListedGame,
 } from '@/review-import/imports';
 import { Spinner, useToast } from '@/ui/common';
@@ -154,10 +154,11 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
   const more = useRef<string[] | number | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const loading = useRef(0);
-  /** Chess.com game id waiting for a player's name: the public API finds games only through a player's archive. */
-  const [playerFor, setPlayerFor] = useState<string | null>(null);
+  /** Chess.com link waiting for a player's name: the public API finds games only through a player's archive. */
+  const [playerFor, setPlayerFor] = useState<ChesscomLink | null>(null);
   const [player, setPlayer] = useState('');
-  const [ownSearch, setOwnSearch] = useState<'running' | 'missing' | null>(null);
+  /** The archive searched on its own: the player named in the link, else the linked account. */
+  const [autoSearch, setAutoSearch] = useState<{ who: string; state: 'running' | 'missing' } | null>(null);
   const [searching, setSearching] = useState(false);
   const linkRun = useRef(0);
 
@@ -212,14 +213,21 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
       return;
     }
     if (chesscom) {
-      // The player's field shows at once; the linked account is searched meanwhile, as most pasted links are the user's own games.
-      setPlayerFor(chesscom);
+      // A link from a player's game list names the player. Otherwise the name field shows at once while the linked account is tried.
+      const who = chesscom.player ?? account;
       const run = ++linkRun.current;
-      if (!account) { setOwnSearch(null); return; }
-      setOwnSearch('running');
-      const row = await findChesscomGame(chesscom, account).catch(() => null);
-      if (run !== linkRun.current) return;
-      if (row) onOpen(importListed(row, account)); else setOwnSearch('missing');
+      setPlayerFor(chesscom);
+      if (!who) { setAutoSearch(null); return; }
+      setAutoSearch({ who, state: 'running' });
+      try {
+        const row = await findChesscomGame(chesscom, who);
+        if (run !== linkRun.current) return;
+        if (row) onOpen(importListed(row, account)); else setAutoSearch({ who, state: 'missing' });
+      } catch (caught) {
+        if (run !== linkRun.current) return;
+        setAutoSearch({ who, state: 'missing' });
+        if (chesscom.player) fail(caught);
+      }
       return;
     }
     if (isUsername(value)) { onLink(value); setInput(''); return; }
@@ -228,19 +236,19 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
 
   const findByPlayer = async (event: FormEvent) => {
     event.preventDefault();
-    const id = playerFor;
+    const link = playerFor;
     const who = player.trim();
-    if (!id || !isUsername(who)) { setError('Scrivi il nome utente Chess.com di uno dei due giocatori.'); return; }
+    if (!link || !isUsername(who)) { setError('Scrivi il nome utente Chess.com di uno dei due giocatori.'); return; }
     setError(null);
     setSearching(true);
     try {
-      const row = await findChesscomGame(id, who);
+      const row = await findChesscomGame(link, who);
       if (row) { linkRun.current++; onOpen(importListed(row, account)); }
-      else setError(`Non trovo la partita negli ultimi 12 mesi di ${who}: controlla il nome.`);
+      else setError(`Non trovo la partita nell'archivio di ${who}: controlla il nome.`);
     } catch (caught) { fail(caught); } finally { setSearching(false); }
   };
 
-  const resetLink = () => { linkRun.current++; setPlayerFor(null); setOwnSearch(null); setError(null); };
+  const resetLink = () => { linkRun.current++; setPlayerFor(null); setAutoSearch(null); setError(null); };
 
   const me = account?.toLowerCase();
   return (
@@ -252,11 +260,12 @@ function SitePanel({ site, account, onLink, onOpen }: SitePanelProps) {
           aria-invalid={Boolean(error)} aria-describedby={error ? `${site}-error` : undefined} onChange={(event) => { setInput(event.target.value); resetLink(); }} />
         <button type="submit" className="btn btn-primary" disabled={!input.trim() || searching}>{account ? 'Importa' : 'Collega'}</button>
       </form>
-      {playerFor && (
+      {playerFor?.player && autoSearch?.state === 'running' && <p className="muted" role="status">Cerco la partita tra quelle di {autoSearch.who}…</p>}
+      {playerFor && !(playerFor.player && autoSearch?.state === 'running') && (
         <form className="review-player" onSubmit={(event) => void findByPlayer(event)}>
           <label htmlFor="chesscom-player">
-            {ownSearch === 'running' && <span className="muted">Cerco tra le partite di {account}… </span>}
-            {ownSearch === 'missing' && <span className="muted">Non è tra le partite di {account}. </span>}
+            {autoSearch?.state === 'running' && <span className="muted">Cerco tra le partite di {autoSearch.who}… </span>}
+            {autoSearch?.state === 'missing' && <span className="muted">Non è tra le partite di {autoSearch.who}. </span>}
             Se è di un altro giocatore, scrivi il nome del bianco o del nero: Chess.com trova una partita solo dall'archivio di chi l'ha giocata.
           </label>
           <div className="link-box">
