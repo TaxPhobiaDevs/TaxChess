@@ -10,6 +10,7 @@ import { EndCard } from '@/chess/EndCard';
 import { MoveList } from '@/chess/MoveList';
 import { PlayerStrip } from '@/chess/PlayerStrip';
 import { buildPositions, capturedPieces } from '@/chess/positions';
+import { useMoveSound } from '@/chess/useMoveSound';
 import { useGame } from '@/chess/useGame';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle, useTick } from '@/lib/hooks';
@@ -95,16 +96,18 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
   }, [claimable, act]);
 
   // Sounds
+  useMoveSound(positions, index);
   const previousPly = useRef(game.ply);
   const previousStatus = useRef(game.status);
   const lowSounded = useRef(false);
   useEffect(() => {
-    if (game.ply > previousPly.current) {
+    // A move made while looking at an earlier position does not change the board.
+    if (!live && game.ply > previousPly.current) {
       const san = game.san[game.san.length - 1] ?? '';
       void play(san.includes('x') ? 'Capture' : 'Move', settings.sound, settings.volume);
     }
     previousPly.current = game.ply;
-  }, [game.ply, game.san, settings.sound, settings.volume]);
+  }, [live, game.ply, game.san, settings.sound, settings.volume]);
   useEffect(() => {
     if (previousStatus.current === 'active' && game.status !== 'active') void play('GenericNotify', settings.sound, settings.volume);
     previousStatus.current = game.status;

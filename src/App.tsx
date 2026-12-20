@@ -2,12 +2,12 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Link, NavLink, Route, Routes } from 'react-router';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { configured } from '@/lib/supabase';
-import { SettingsProvider } from '@/lib/settings';
+import { SettingsProvider, useSettings } from '@/lib/settings';
 import { useServerTimeSync } from '@/lib/server-time';
 import { unlockAudio } from '@/lib/sound';
 import { Avatar, Spinner, ToastProvider } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
-import { IconGame, IconHistory, IconLogin, IconLogout, IconReview, IconSettings } from '@/ui/icons';
+import { IconGame, IconHistory, IconLogin, IconLogout, IconReview, IconSettings, IconVolume, IconVolumeOff } from '@/ui/icons';
 import Home from '@/pages/Home';
 
 const Game = lazy(() => import('@/pages/Game'));
@@ -27,6 +27,18 @@ function Brand() {
   );
 }
 
+/** Turns every sound of the site on or off, from any page. */
+function SoundButton({ compact = false }: { compact?: boolean }) {
+  const { settings, update } = useSettings();
+  const Icon = settings.sound ? IconVolume : IconVolumeOff;
+  return (
+    <button type="button" className={compact ? 'btn btn-icon' : 'btn'} aria-label={settings.sound ? 'Disattiva i suoni' : 'Attiva i suoni'} title={settings.sound ? 'Disattiva i suoni' : 'Attiva i suoni'}
+      onClick={() => { update({ sound: !settings.sound }); unlockAudio(); }}>
+      <Icon size={20} />{!compact && (settings.sound ? 'Suoni attivi' : 'Suoni spenti')}
+    </button>
+  );
+}
+
 function Sidebar() {
   const { profile, session, signIn, signOut, loading } = useAuth();
   return (
@@ -39,6 +51,7 @@ function Sidebar() {
         <NavLink to="/settings"><IconSettings size={24} />Impostazioni</NavLink>
       </nav>
       <div className="sidebar-end">
+        <SoundButton />
         {loading ? null : profile ? (
           <>
             <NavLink to={`/u/${profile.user_id}`} className="user-chip"><Avatar url={profile.avatar_url} name={profile.username} size={32} /><span>{profile.username}</span></NavLink>
@@ -57,8 +70,11 @@ function MobileBar() {
   return (
     <header className="mobilebar">
       <Brand />
-      {!loading && !session && <button type="button" className="btn btn-primary" onClick={() => void signIn()}>Accedi</button>}
-      {profile && <Avatar url={profile.avatar_url} name={profile.username} size={32} />}
+      <div className="mobilebar-end">
+        <SoundButton compact />
+        {!loading && !session && <button type="button" className="btn btn-primary" onClick={() => void signIn()}>Accedi</button>}
+        {profile && <Avatar url={profile.avatar_url} name={profile.username} size={32} />}
+      </div>
     </header>
   );
 }

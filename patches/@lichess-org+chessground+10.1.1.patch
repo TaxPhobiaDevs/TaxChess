@@ -1,0 +1,51 @@
+diff --git a/node_modules/@lichess-org/chessground/dist/render.js b/node_modules/@lichess-org/chessground/dist/render.js
+index 950e1b9..29d1f08 100644
+--- a/node_modules/@lichess-org/chessground/dist/render.js
++++ b/node_modules/@lichess-org/chessground/dist/render.js
+@@ -1,10 +1,17 @@
+-import { key2pos, createEl, posToTranslate as posToTranslateFromBounds, translate, setVisible, } from './util.js';
++import { key2pos, createEl, setVisible, } from './util.js';
+ import * as util from './util.js';
+ import { whitePov } from './board.js';
++// TaxChess: positions are fractions of the board, so squares and pieces stay in place at any size.
++const posToTranslate = (pos, asWhite) => [(asWhite ? pos[0] : 7 - pos[0]) * 100, (asWhite ? 7 - pos[1] : pos[1]) * 100];
++const translate = (el, pos) => {
++    // WebKit rounds percentages to the pixel grid, so container units win where they are supported.
++    el.style.transform = `translate(${pos[0]}%,${pos[1]}%)`;
++    el.style.transform = `translate(${pos[0] / 8}cqw,${pos[1] / 8}cqh)`;
++};
+ // ported from https://github.com/lichess-org/lichobile/blob/master/src/chessground/render.ts
+ // in case of bugs, blame @veloce
+ export function render(s) {
+-    const asWhite = whitePov(s), posToTranslate = posToTranslateFromBounds(s.dom.bounds()), boardEl = s.dom.elements.board, pieces = s.pieces, curAnim = s.animation.current, anims = curAnim ? curAnim.plan.anims : new Map(), fadings = curAnim ? curAnim.plan.fadings : new Map(), curDrag = s.draggable.current, samePieces = new Set(), movedPieces = new Map(), desiredSquares = computeSquareClasses(s), availableSquares = new Map(); // by class name
++    const asWhite = whitePov(s), boardEl = s.dom.elements.board, pieces = s.pieces, curAnim = s.animation.current, anims = curAnim ? curAnim.plan.anims : new Map(), fadings = curAnim ? curAnim.plan.fadings : new Map(), curDrag = s.draggable.current, samePieces = new Set(), movedPieces = new Map(), desiredSquares = computeSquareClasses(s), availableSquares = new Map(); // by class name
+     let k, el, pieceAtKey, elPieceName, anim, fading, pMvdset, pMvd, sAvail;
+     // walk over all board dom elements, apply animations and flag moved pieces
+     el = boardEl.firstChild;
+@@ -146,7 +153,7 @@ export function render(s) {
+         removeNodes(s, nodes);
+ }
+ export function renderResized(s) {
+-    const asWhite = whitePov(s), posToTranslate = posToTranslateFromBounds(s.dom.bounds());
++    const asWhite = whitePov(s);
+     let el = s.dom.elements.board.firstChild;
+     while (el) {
+         if ((isPieceNode(el) && !el.cgAnimating) || isSquareNode(el)) {
+@@ -156,16 +163,8 @@ export function renderResized(s) {
+     }
+ }
+ export function updateBounds(s) {
+-    const bounds = s.dom.elements.wrap.getBoundingClientRect();
+-    const container = s.dom.elements.container;
+-    const ratio = bounds.height / bounds.width;
+-    const width = (Math.floor((bounds.width * window.devicePixelRatio) / 8) * 8) / window.devicePixelRatio;
+-    const height = width * ratio;
+-    container.style.width = width + 'px';
+-    container.style.height = height + 'px';
++    // TaxChess: the container fills the wrap through CSS instead of being rounded down.
+     s.dom.bounds.clear();
+-    s.addDimensionsCssVarsTo?.style.setProperty('---cg-width', width + 'px');
+-    s.addDimensionsCssVarsTo?.style.setProperty('---cg-height', height + 'px');
+ }
+ const isPieceNode = (el) => el.tagName === 'PIECE';
+ const isSquareNode = (el) => el.tagName === 'SQUARE';

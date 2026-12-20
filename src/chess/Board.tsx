@@ -169,7 +169,9 @@ export function Board({ fen, orientation, lastMove, check, dests, playerColor, t
   const prefix = playerColor ?? orientation;
   const letters = { q: 'Q', r: 'R', b: 'B', n: 'N' } as const;
   return (
-    <div ref={frame} className={`board-frame ${settings.highlights ? '' : 'no-highlights'} ${playerColor ? '' : 'is-static'} ${premoving ? 'is-premoving' : ''} ${badge ? `cls-${badge.value}` : ''}`} data-pieces={settings.pieceSet} data-theme={settings.boardTheme}>
+    <div ref={frame} className={`board-frame ${settings.highlights ? '' : 'no-highlights'} ${playerColor ? '' : 'is-static'} ${premoving ? 'is-premoving' : ''} ${badge ? `cls-${badge.value}` : ''}`} data-pieces={settings.pieceSet} data-theme={settings.boardTheme}
+      // Chessground remembers where the board is on the page: measure again, in case the layout moved it.
+      onPointerDownCapture={() => ground.current?.state.dom.bounds.clear()}>
       <div ref={host} style={{ width: '100%', height: '100%' }} />
       <BoardMarks marks={marks ? [...marks, ...drawn] : drawn} orientation={orientation} />
       {badge && <MoveBadge {...badge} orientation={orientation} />}

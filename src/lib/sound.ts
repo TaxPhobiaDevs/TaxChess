@@ -41,6 +41,8 @@ export async function play(name: SoundName, enabled: boolean, volume: number) {
   if (!enabled) return;
   const ctx = ensureContext();
   if (!ctx || !master) return;
+  // Phones suspend the audio when the page goes to the background.
+  if (ctx.state !== 'running') void ctx.resume();
   const buffer = await load(name);
   if (!buffer) return;
   master.gain.value = Math.min(1, Math.max(0, volume));
