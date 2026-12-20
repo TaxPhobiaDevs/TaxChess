@@ -199,29 +199,24 @@ function mateLoss(before: Score, after: Score, side: Color): number {
   return mateBefore > 0 && mateBefore <= SHORT_MATE && !mateAfter ? INACCURACY : 0;
 }
 
-/** Accuracy of one move from the win probability it lost (Lichess formula). */
-const moveAccuracy = (loss: number) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+// Fitted on Chess.com's own accuracies of public games, analysed here with Stockfish 19 Lite at depth 16.
+const ACCURACY_DECAY = 0.092;
+const ACCURACY_MEAN_SHARE = 0.8;
 
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+/** Accuracy of one move from the win probability it lost. */
+const moveAccuracy = (loss: number) => 100 * Math.exp(-ACCURACY_DECAY * loss);
 
 /**
- * Accuracy of each side over the game (Lichess method): moves in tense phases weigh more than quiet ones, and the
- * harmonic mean keeps a few blunders from drowning among many easy moves.
+ * Accuracy of each side over the game, from rating-free losses: mostly the plain mean, plus a share of the harmonic
+ * mean so a few blunders do not drown among many easy moves.
  */
-function gameAccuracy(chances: number[], losses: number[], counted: boolean[]): Record<Color, number> {
-  const size = Math.max(2, Math.min(8, Math.floor(losses.length / 10)));
-  const weights = losses.map((_, i) => {
-    const start = Math.max(0, i + 2 - size);
-    const window = chances.slice(start, start + size);
-    const centre = mean(window);
-    return Math.max(0.5, Math.min(12, Math.sqrt(mean(window.map((value) => (value - centre) ** 2)))));
-  });
+function gameAccuracy(losses: number[], counted: boolean[]): Record<Color, number> {
   const of = (parity: number) => {
-    const own = losses.map((loss, i) => ({ accuracy: moveAccuracy(loss), weight: weights[i] })).filter((_, i) => i % 2 === parity && counted[i]);
+    const own = losses.filter((_, i) => i % 2 === parity && counted[i]).map(moveAccuracy);
     if (!own.length) return 100;
-    const weighted = own.reduce((sum, { accuracy, weight }) => sum + accuracy * weight, 0) / own.reduce((sum, { weight }) => sum + weight, 0);
-    const harmonic = own.length / own.reduce((sum, { accuracy }) => sum + 1 / Math.max(1, accuracy), 0);
-    return (weighted + harmonic) / 2;
+    const mean = own.reduce((sum, value) => sum + value, 0) / own.length;
+    const harmonic = own.length / own.reduce((sum, value) => sum + 1 / Math.max(1, value), 0);
+    return ACCURACY_MEAN_SHARE * mean + (1 - ACCURACY_MEAN_SHARE) * harmonic;
   };
   return { white: of(0), black: of(1) };
 }
@@ -237,6 +232,8 @@ const MIN_OWN_MOVES = 10;
 export function reviewGame(uci: string[], results: SearchResult[], book: OpeningBook = {}, ratings: Partial<Record<Color, number | null>> = {}): Review {
   const classes: MoveClass[] = [];
   const losses: number[] = [];
+  /** Losses without the rating: Chess.com's accuracy does not depend on it. */
+  const plainLosses: number[] = [];
   const counted: boolean[] = [];
   const counts = { white: emptyCounts(), black: emptyCounts() };
   const ownMoves = { white: 0, black: 0 };
@@ -253,6 +250,12 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
       const score = results[index]?.lines[line]?.score;
       if (!score) return null;
       const points = expectedPoints(score, rating);
+      return color === 'white' ? points : 100 - points;
+    };
+    /** The same for the best line, as if both players were rated 1500. */
+    const plain = (index: number): number => {
+      const score = results[index]?.lines[0]?.score;
+      const points = score ? winPercent(score) : 50;
       return color === 'white' ? points : 100 - points;
     };
     const before = chance(i, 0) ?? 50;
@@ -304,15 +307,15 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
 
     classes.push(value);
     losses.push(loss);
+    plainLosses.push(isBest || forced ? 0 : Math.max(0, plain(i) - plain(i + 1), mateLoss(scoreBefore, scoreAfter, color)));
     counted.push(!forced);
     if (!forced) counts[color][value] += 1;
     if (!inBook && !forced) ownMoves[color] += 1;
     previous = move;
   });
 
-  // shortcut: Chess.com's CAPS2 accuracy is not public; this is the Lichess formula fed with rating-aware losses.
-  const chances = results.map(({ lines }) => (lines[0] ? winPercent(lines[0].score) : 50));
-  const accuracy = gameAccuracy(chances, losses, counted);
+  // shortcut: Chess.com's CAPS2 is not public; this curve is fitted on ~300 of its games (error ~5 points), refit if the engine or depth defaults change.
+  const accuracy = gameAccuracy(plainLosses, counted);
   const isSuspicious = (color: Color) => accuracy[color] >= SUSPICIOUS_ACCURACY && ownMoves[color] >= MIN_OWN_MOVES;
   return {
     classes, losses, counts, accuracy, opening,
