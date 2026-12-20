@@ -17,6 +17,7 @@ import { useMoveSound } from '@/chess/useMoveSound';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
+import { reviewGameClassic } from '@/chess/review-classic';
 import { LIVE_LINES, useLiveEngine } from '@/chess/useLiveEngine';
 import { Avatar, Dialog, Spinner } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
@@ -80,18 +81,24 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
   const positions = useMemo(() => (uci ? buildPositions(uci) : []), [uci]);
   const last = Math.max(0, positions.length - 1);
   useMoveSound(positions, index);
-  const review = useMemo(() => (game && shown && book ? reviewGame(game.uci, shown.results, book) : null), [game, shown, book]);
+  const judge = useMemo(() => {
+    if (!game || !book) return null;
+    const ratings = { white: game.white_rating, black: game.black_rating };
+    return (moves: string[], results: SearchResult[]) => (settings.reviewModel === 'classic'
+      ? reviewGameClassic(moves, results, book) : reviewGame(moves, results, book, ratings));
+  }, [game, book, settings.reviewModel]);
+  const review = useMemo(() => (game && shown && judge ? judge(game.uci, shown.results) : null), [game, shown, judge]);
 
   const onBranch = branch !== null && index > branch.base;
   const live = useLiveEngine(onBranch ? positions[index]?.fen ?? null : null, settings.engine, settings.analysisDepth);
   const branchResults = useMemo(() => (branch
     ? positions.map(({ fen }, i): SearchResult | undefined => (i <= branch.base ? shown?.results[i] : live.results[fen])) : null), [branch, positions, shown, live.results]);
   const branchReview = useMemo(() => {
-    if (!branch || !branchResults || !book) return undefined;
+    if (!branch || !branchResults || !judge) return undefined;
     // A move can be judged only once the positions before and after it are evaluated.
-    const { classes, opening } = reviewGame(branch.uci, branchResults.map((result) => result ?? { best: null, lines: [] }), book);
+    const { classes, opening } = judge(branch.uci, branchResults.map((result) => result ?? { best: null, lines: [] }));
     return { opening, classes: classes.map((value, i) => (branchResults[i] && branchResults[i + 1] ? value : undefined)) };
-  }, [branch, branchResults, book]);
+  }, [branch, branchResults, judge]);
 
   const fenHere = positions[index]?.fen;
   const dests = useMemo(() => (fenHere ? legalDests(new Chess(fenHere)) : null), [fenHere]);
@@ -302,7 +309,7 @@ function Summary({ game, review }: { game: ReviewGame; review: Review | null }) 
       <div className="review-line players"><span>Giocatori</span>{(['white', 'black'] as const).map((color) => <div key={color}><Avatar url={game[color].avatar_url} name={game[color].username} size={38} /><small>{game[color].username}</small></div>)}</div>
       <div className="review-line"><span>Precisione</span>{accuracy('white')}{accuracy('black')}</div>
       <div className="review-classes">
-        {CLASS_ORDER.map((value) => (
+        {CLASS_ORDER.filter((value) => value !== 'forced').map((value) => (
           <div key={value} className={`review-line cls-${value}`}>
             <span>{CLASS_LABEL[value]}</span>
             <b className="tnum">{review ? review.counts.white[value] : '…'}</b>

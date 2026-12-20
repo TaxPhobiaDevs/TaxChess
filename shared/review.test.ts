@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reviewGame, winPercent } from '../src/chess/review.js';
+import { expectedPoints, reviewGame, winPercent } from '../src/chess/review.js';
+import { reviewGameClassic } from '../src/chess/review-classic.js';
 import { analysisStrength, ENGINE_VERSION, type SearchResult } from './analysis.js';
 
 const result = (cp: number, best: string | null = null): SearchResult => ({ best, lines: [{ multipv: 1, depth: 10, score: { cp }, pv: [] }] });
@@ -54,6 +55,50 @@ describe('review', () => {
     const flat = (uci: string[]) => [...uci, null].map((best) => result(0, best));
     expect(reviewGame(game(5), flat(game(5))).suspicious).toEqual({ white: true, black: true });
     expect(reviewGame(game(4), flat(game(4))).suspicious).toEqual({ white: false, black: false });
+  });
+  it('weighs an advantage by rating: Lichess curve at 1500, steeper for strong players', () => {
+    expect(expectedPoints({ cp: 300 }, 1500)).toBeCloseTo(winPercent({ cp: 300 }), 5);
+    expect(expectedPoints({ cp: 300 }, 2200)).toBeGreaterThan(expectedPoints({ cp: 300 }, 1500));
+    expect(expectedPoints({ cp: 300 }, 800)).toBeLessThan(expectedPoints({ cp: 300 }, 1500));
+    expect(expectedPoints({ cp: 300 }, null)).toBeCloseTo(winPercent({ cp: 300 }), 5);
+  });
+  it('judges the same drop harder for a strong player', () => {
+    // White throws away +3 with one move.
+    const drop = (rating: number) => reviewGame(['f2f3'], [result(300, 'e2e4'), result(0)], {}, { white: rating }).classes[0];
+    expect(drop(800)).toBe('mistake');
+    expect(drop(2200)).toBe('blunder');
+  });
+  it('marks the only legal move as forced and leaves it out of the counts', () => {
+    // After Qh5+ only g6 stops the check.
+    const uci = ['e2e4', 'f7f5', 'd1h5', 'g7g6'];
+    const review = reviewGame(uci, [...uci.map(() => result(0)), result(0)]);
+    expect(review.classes[3]).toBe('forced');
+    expect(review.losses[3]).toBe(0);
+    expect(review.counts.black.forced).toBe(0);
+  });
+  it('calls a move great when only it keeps the win', () => {
+    const lines = (best: number, second: number): SearchResult => ({ best: 'e2e4', lines: [{ multipv: 1, depth: 10, score: { cp: best }, pv: [] }, { multipv: 2, depth: 10, score: { cp: second }, pv: [] }] });
+    // +3 against +1.45: winning against equal, a gap the classic model found too small.
+    const positions = [lines(300, 145), result(300)];
+    expect(reviewGame(['e2e4'], positions).classes[0]).toBe('great');
+    expect(reviewGameClassic(['e2e4'], positions).classes[0]).toBe('best');
+  });
+  it('calls a slightly worse move that sets up a mate threat tricky', () => {
+    // Qh5 threatens Qxf7#, while the engine prefers the quiet Nf3.
+    const uci = ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5'];
+    const review = reviewGame(uci, [...uci.slice(0, 4).map(() => result(30)), result(30, 'g1f3'), result(-20)]);
+    expect(review.classes.at(-1)).toBe('tricky');
+    // A knight fork is a threat too: Nc7+ hits the king and the rook on a8.
+    const fork = ['b1c3', 'e7e5', 'c3b5', 'g8f6', 'b5c7'];
+    const forked = reviewGame(fork, [...fork.slice(0, 4).map(() => result(30)), result(30, 'e2e4'), result(-20)]);
+    expect(forked.classes.at(-1)).toBe('tricky');
+    // A shared analysis with an illegal engine move must not break the review.
+    const broken = reviewGame(uci, [...uci.slice(0, 4).map(() => result(30)), result(30, 'h1h8'), result(-20)]);
+    expect(broken.classes.at(-1)).toBe('tricky');
+    // A knight hitting two loose pawns is no fork: Nd4 eyes b5 and f5.
+    const pawns = ['g1f3', 'b7b5', 'e2e3', 'f7f5', 'f3d4'];
+    const quiet = reviewGame(pawns, [...pawns.slice(0, 4).map(() => result(30)), result(30, 'e2e4'), result(0)]);
+    expect(quiet.classes.at(-1)).not.toBe('tricky');
   });
   it('ranks analyses by depth, with a bonus for the full engine', () => {
     const strength = (engine: 'lite' | 'full', depth: number) => analysisStrength({ engine, depth, version: ENGINE_VERSION });

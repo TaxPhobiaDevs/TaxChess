@@ -12,7 +12,7 @@ interface Props {
 }
 
 /** Plain good moves stay quiet, so the ones worth a look stand out. */
-const QUIET: MoveClass[] = ['excellent', 'good'];
+const QUIET: MoveClass[] = ['excellent', 'good', 'forced'];
 
 /** A move with its piece drawn as an icon, so it reads the same in every language. */
 export function MoveText({ san }: { san: string }) {

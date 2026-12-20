@@ -3,18 +3,18 @@ import type { Score, SearchResult } from '@shared/analysis';
 import type { Color } from '@shared/clock';
 
 export type MoveClass =
-  | 'brilliant' | 'great' | 'tricky' | 'book' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'miss' | 'blunder';
+  | 'brilliant' | 'great' | 'tricky' | 'book' | 'forced' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'miss' | 'blunder';
 
-export const CLASS_ORDER: MoveClass[] = ['brilliant', 'great', 'tricky', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+export const CLASS_ORDER: MoveClass[] = ['brilliant', 'great', 'tricky', 'book', 'forced', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 
 export const CLASS_LABEL: Record<MoveClass, string> = {
-  brilliant: 'Geniale', great: 'Grande', tricky: 'Insidiosa', book: 'Libro', best: 'Migliore', excellent: 'Ottima', good: 'Buona',
+  brilliant: 'Geniale', great: 'Grande', tricky: 'Insidiosa', book: 'Libro', forced: 'Forzata', best: 'Migliore', excellent: 'Ottima', good: 'Buona',
   inaccuracy: 'Imprecisione', mistake: 'Errore', miss: 'Mossa mancata', blunder: 'Errore grave',
 };
 
 /** Ends the sentence "Cf3 …" in the review. */
 export const CLASS_SENTENCE: Record<MoveClass, string> = {
-  brilliant: 'è geniale', great: 'è una grande mossa', tricky: 'è una mossa insidiosa', book: 'è una mossa da libro', best: 'è la mossa migliore',
+  brilliant: 'è geniale', great: 'è una grande mossa', tricky: 'è una mossa insidiosa', book: 'è una mossa da libro', forced: 'è l\'unica mossa possibile', best: 'è la mossa migliore',
   excellent: 'è un\'ottima mossa', good: 'è una buona mossa', inaccuracy: 'è un\'imprecisione', mistake: 'è un errore',
   miss: 'è un\'occasione mancata', blunder: 'è un errore grave',
 };
@@ -85,14 +85,14 @@ const bestGain = (chess: Chess) => Math.max(0, ...targets(chess).map(({ square }
 const SACRIFICE = 2;
 
 /** True when the opponent can take a piece (not a pawn) and the mover cannot win the material straight back, there or elsewhere. */
-function offersPiece(after: Chess, move: Move): boolean {
+function offersPiece(after: Chess, move: Move, min: number): boolean {
   const won = move.captured ? VALUES[move.captured] : 0;
   return targets(after).some(({ square, type }) => {
-    if (type === 'p' || VALUES[type] - won < SACRIFICE || exchangeGain(after, square) - won < SACRIFICE) return false;
+    if (type === 'p' || VALUES[type] - won < min || exchangeGain(after, square) - won < min) return false;
     after.move(cheapestCapture(after, square)!);
     const lost = VALUES[type] - won - bestGain(after);
     after.undo();
-    return lost >= SACRIFICE;
+    return lost >= min;
   });
 }
 
@@ -100,15 +100,15 @@ function offersPiece(after: Chess, move: Move): boolean {
 const sacrifices = new Map<string, boolean>();
 
 /** True when the move gives up a piece that another move would have kept: a piece lost anyway is not a sacrifice. */
-function isSacrifice(after: Chess, move: Move): boolean {
-  const key = move.before + move.lan;
+function isSacrifice(after: Chess, move: Move, min = SACRIFICE): boolean {
+  const key = `${move.before}${move.lan}${min}`;
   const known = sacrifices.get(key);
   if (known !== undefined) return known;
   const before = new Chess(move.before);
-  const result = offersPiece(after, move) && before.moves({ verbose: true }).some((other) => {
+  const result = offersPiece(after, move, min) && before.moves({ verbose: true }).some((other) => {
     if (other.lan === move.lan) return false;
     before.move(other);
-    const keeps = !offersPiece(before, other);
+    const keeps = !offersPiece(before, other, min);
     before.undo();
     return keeps;
   });
@@ -116,14 +116,66 @@ function isSacrifice(after: Chess, move: Move): boolean {
   return result;
 }
 
-/** Losses in win probability from which a move is an inaccuracy, a mistake and a blunder. */
+/** Losses in expected points (0-100) from which a move is an inaccuracy, a mistake and a blunder: Chess.com's 0.05, 0.10, 0.20. */
 const INACCURACY = 5;
 const MISTAKE = 10;
 const BLUNDER = 20;
-/** Above this win probability (about +7) the game is already won, so no single move is special. */
-const WINNING = winPercent({ cp: 700 });
+/** Chess.com splits positions into winning, equal and losing; how much advantage that takes depends on the rating. */
+const WINNING = 75;
+const LOSING = 25;
+/** Above this the game is already decided, so no single move is special. */
+const DECIDED = 93;
 /** Longer mates come and go with the search depth, so missing or allowing one says little. */
 const SHORT_MATE = 5;
+const DEFAULT_RATING = 1500;
+
+/**
+ * Expected points for White, 0 to 100, for a player of `rating`: strong players turn an advantage into a win more often,
+ * so their curve is steeper. At 1500 it is the Lichess curve; the slope doubles every 1000 points.
+ * shortcut: Chess.com's own curve is not public, this is an approximation; refit it if real data shows up.
+ */
+export function expectedPoints(score: Score, rating: number | null = DEFAULT_RATING): number {
+  if (score.mate !== undefined) return score.mate > 0 ? 100 : score.mate < 0 ? 0 : 50;
+  const cp = score.cp ?? 0;
+  if (Math.abs(cp) >= 10_000) return cp > 0 ? 100 : 0;
+  const clamped = Math.max(-1000, Math.min(1000, cp));
+  const elo = Math.max(400, Math.min(2800, rating ?? DEFAULT_RATING));
+  return 100 / (1 + Math.exp(-0.00368208 * 2 ** ((elo - 1500) / 1000) * clamped));
+}
+
+const category = (points: number) => (points >= WINNING ? 1 : points <= LOSING ? -1 : 0);
+
+/** Gap to the second best move that makes the best one the only good move: smaller for new players. */
+const onlyMoveGap = (rating: number) => Math.max(12, Math.min(18, 12 + (rating - 800) / 233));
+
+/** The position with the other side to move, as if the opponent passed; null when that is not a legal position. */
+function passed(chess: Chess): Chess | null {
+  if (chess.inCheck()) return null;
+  const fields = chess.fen().split(' ');
+  fields[1] = fields[1] === 'w' ? 'b' : 'w';
+  fields[3] = '-';
+  try { return new Chess(fields.join(' ')); } catch { return null; }
+}
+
+/** True when the move threatens mate in one or forks: the moved piece hits two pieces it could win (the king counts). */
+function isThreat(after: Chess, move: Move): boolean {
+  const mover = move.color;
+  const opponent = mover === 'w' ? 'b' : 'w';
+  const pieces = after.board().flat().filter((piece) => piece !== null && piece.color === opponent) as Array<{ square: Square; type: string }>;
+  const hits = pieces.filter(({ square, type }) => {
+    // Hitting loose pawns is everyday play, not a trap.
+    if (type === 'p' || !after.attackers(square, mover).includes(move.to)) return false;
+    return type === 'k' || VALUES[type] > VALUES[move.piece] || after.attackers(square, opponent).length === 0;
+  });
+  if (hits.length >= 2) return true;
+  const again = passed(after);
+  return again !== null && again.moves({ verbose: true }).some((next) => {
+    again.move(next);
+    const mate = again.isCheckmate();
+    again.undo();
+    return mate;
+  });
+}
 
 /**
  * The least a move costs because of forced mates. Win probability alone hides them: in a lost position, walking into
@@ -156,7 +208,7 @@ const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
  * Accuracy of each side over the game (Lichess method): moves in tense phases weigh more than quiet ones, and the
  * harmonic mean keeps a few blunders from drowning among many easy moves.
  */
-function gameAccuracy(chances: number[], losses: number[]): Record<Color, number> {
+function gameAccuracy(chances: number[], losses: number[], counted: boolean[]): Record<Color, number> {
   const size = Math.max(2, Math.min(8, Math.floor(losses.length / 10)));
   const weights = losses.map((_, i) => {
     const start = Math.max(0, i + 2 - size);
@@ -165,7 +217,7 @@ function gameAccuracy(chances: number[], losses: number[]): Record<Color, number
     return Math.max(0.5, Math.min(12, Math.sqrt(mean(window.map((value) => (value - centre) ** 2)))));
   });
   const of = (parity: number) => {
-    const own = losses.map((loss, i) => ({ accuracy: moveAccuracy(loss), weight: weights[i] })).filter((_, i) => i % 2 === parity);
+    const own = losses.map((loss, i) => ({ accuracy: moveAccuracy(loss), weight: weights[i] })).filter((_, i) => i % 2 === parity && counted[i]);
     if (!own.length) return 100;
     const weighted = own.reduce((sum, { accuracy, weight }) => sum + accuracy * weight, 0) / own.reduce((sum, { weight }) => sum + weight, 0);
     const harmonic = own.length / own.reduce((sum, { accuracy }) => sum + 1 / Math.max(1, accuracy), 0);
@@ -178,10 +230,14 @@ const SUSPICIOUS_ACCURACY = 97;
 /** Short games and openings say nothing, so this many moves out of the book are needed. */
 const MIN_OWN_MOVES = 10;
 
-/** `results[i]` is the search of the position after ply i (index 0 is the start). `uci[i]` is the move that leads to results[i + 1]. */
-export function reviewGame(uci: string[], results: SearchResult[], book: OpeningBook = {}): Review {
+/**
+ * Chess.com-style review. `results[i]` is the search of the position after ply i (index 0 is the start), `uci[i]` the
+ * move that leads to results[i + 1]. Ratings change how much an evaluation is worth: missing ones count as 1500.
+ */
+export function reviewGame(uci: string[], results: SearchResult[], book: OpeningBook = {}, ratings: Partial<Record<Color, number | null>> = {}): Review {
   const classes: MoveClass[] = [];
   const losses: number[] = [];
+  const counted: boolean[] = [];
   const counts = { white: emptyCounts(), black: emptyCounts() };
   const ownMoves = { white: 0, black: 0 };
   const chess = new Chess();
@@ -191,69 +247,92 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
 
   uci.forEach((played, i) => {
     const color: Color = i % 2 === 0 ? 'white' : 'black';
-    /** Win probability of a line for `side`; null when the engine gave no such line. */
-    const chance = (index: number, line: number, side: Color): number | null => {
+    const rating = ratings[color] ?? DEFAULT_RATING;
+    /** Expected points of a line for the mover; null when the engine gave no such line. */
+    const chance = (index: number, line: number): number | null => {
       const score = results[index]?.lines[line]?.score;
       if (!score) return null;
-      return side === 'white' ? winPercent(score) : 100 - winPercent(score);
+      const points = expectedPoints(score, rating);
+      return color === 'white' ? points : 100 - points;
     };
-    const before = chance(i, 0, color) ?? 50;
-    const after = chance(i + 1, 0, color) ?? 50;
-    const secondBest = chance(i, 1, color);
+    const before = chance(i, 0) ?? 50;
+    const after = chance(i + 1, 0) ?? 50;
+    const secondBest = chance(i, 1);
     const scoreBefore = results[i]?.lines[0]?.score ?? {};
     const scoreAfter = results[i + 1]?.lines[0]?.score ?? {};
 
+    const forced = chess.moves().length === 1;
     // Taking a piece left hanging is right but obvious.
     const freePiece = exchangeGain(chess, played.slice(2, 4) as Square) >= SACRIFICE;
+    const best = results[i]?.best;
     const move = chess.move({ from: played.slice(0, 2), to: played.slice(2, 4), promotion: played[4] });
     const mates = chess.isCheckmate();
-    const isBest = results[i]?.best === played || mates;
+    const isBest = best === played || mates;
     // The engine's own choice costs nothing: a lower score after it only means the deeper search saw more.
-    const loss = isBest ? 0 : Math.max(0, before - after, mateLoss(scoreBefore, scoreAfter, color));
+    const loss = isBest || forced ? 0 : Math.max(0, before - after, mateLoss(scoreBefore, scoreAfter, color));
     const name = book[chess.fen().split(' ').slice(0, 2).join(' ')];
     inBook = inBook && name !== undefined;
     if (inBook && name) opening = name;
 
     const recaptures = Boolean(move.captured && previous?.captured && previous.to === move.to);
-    const opponent: Color = color === 'white' ? 'black' : 'white';
-    const reply = results[i + 1]?.best;
-    const replyChance = chance(i + 1, 0, opponent);
-    const otherReplyChance = chance(i + 1, 1, opponent);
-    const onlyOneReply = replyChance !== null && otherReplyChance !== null && replyChance - otherReplyChance >= 20 && reply?.slice(2, 4) !== move.to;
     const opponentErred = i > 0 && losses[i - 1] >= MISTAKE;
-
     const allowsMate = (scoreAfter.mate ?? 0) * (color === 'white' ? 1 : -1) < 0;
     const hadMate = (scoreBefore.mate ?? 0) * (color === 'white' ? 1 : -1) > 0;
     // What the mover had without this move.
     const alternative = (isBest ? secondBest : before) ?? 0;
+    // New players get a looser idea of a sacrifice.
+    const sacrificeMin = rating < 1200 ? 1 : SACRIFICE;
+    const gap = secondBest === null ? 0 : before - secondBest;
+    const critical = secondBest !== null && secondBest < DECIDED
+      && ((category(before) > category(secondBest) && gap >= MISTAKE) || (before > LOSING && gap >= onlyMoveGap(rating)));
 
     let value: MoveClass;
+    if (forced) value = 'forced';
     // The book also holds famous traps: losing to one is still a blunder.
-    if (inBook && loss < BLUNDER) value = 'book';
-    else if (loss < 2 && after >= 50 && alternative < WINNING && isSacrifice(chess, move)) value = 'brilliant';
-    else if (isBest && !mates && !recaptures && !freePiece && secondBest !== null && secondBest < WINNING && before >= 40 && before - secondBest >= 15) value = 'great';
+    else if (inBook && loss < BLUNDER) value = 'book';
+    else if (loss < 2 && after >= 40 && alternative < DECIDED && isSacrifice(chess, move, sacrificeMin)) value = 'brilliant';
+    else if (isBest && !mates && !recaptures && !freePiece && critical) value = 'great';
     else if (isBest) value = 'best';
-    // A mate or the opponent's slip went unused, without making things worse than they were.
-    else if (loss >= MISTAKE && !allowsMate && ((hadMate && after >= 50) || (opponentErred && after >= before - losses[i - 1] - 5))) value = 'miss';
+    // A won position the opponent's slip (or a mate) handed over went unused, without falling into a lost one.
+    else if (loss >= MISTAKE && !allowsMate && (opponentErred || hadMate) && before >= WINNING && after < WINNING && after > LOSING) value = 'miss';
     else if (loss >= BLUNDER) value = 'blunder';
     else if (loss >= MISTAKE) value = 'mistake';
+    else if (loss >= 2 && isTricky(chess, move, best, recaptures, sacrificeMin)) value = 'tricky';
     else if (loss >= INACCURACY) value = 'inaccuracy';
-    else if (onlyOneReply) value = 'tricky';
     else if (loss >= 2) value = 'good';
     else value = 'excellent';
 
     classes.push(value);
     losses.push(loss);
-    counts[color][value] += 1;
-    if (!inBook) ownMoves[color] += 1;
+    counted.push(!forced);
+    if (!forced) counts[color][value] += 1;
+    if (!inBook && !forced) ownMoves[color] += 1;
     previous = move;
   });
 
+  // shortcut: Chess.com's CAPS2 accuracy is not public; this is the Lichess formula fed with rating-aware losses.
   const chances = results.map(({ lines }) => (lines[0] ? winPercent(lines[0].score) : 50));
-  const accuracy = gameAccuracy(chances, losses);
+  const accuracy = gameAccuracy(chances, losses, counted);
   const isSuspicious = (color: Color) => accuracy[color] >= SUSPICIOUS_ACCURACY && ownMoves[color] >= MIN_OWN_MOVES;
   return {
     classes, losses, counts, accuracy, opening,
     suspicious: { white: isSuspicious('white'), black: isSuspicious('black') },
   };
+}
+
+/**
+ * Chess.com's "tricky": a good move or inaccuracy that sets a trap (a sacrifice, a fork, a mate threat) while the engine's
+ * best move is not that kind of move. Retreats and recaptures never are.
+ * shortcut: "most players at your rating would not play it" is not modelled; it needs move statistics by rating.
+ */
+function isTricky(after: Chess, move: Move, best: string | null | undefined, recaptures: boolean, sacrificeMin: number): boolean {
+  const backwards = (Number(move.to[1]) - Number(move.from[1])) * (move.color === 'w' ? 1 : -1) < 0;
+  if (recaptures || (backwards && !move.captured)) return false;
+  if (!isSacrifice(after, move, sacrificeMin) && !isThreat(after, move)) return false;
+  if (!best) return true;
+  const position = new Chess(move.before);
+  // Shared analyses are only shape-checked on the server: an illegal engine move counts as none.
+  let engine: Move;
+  try { engine = position.move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] }); } catch { return true; }
+  return !isSacrifice(position, engine, sacrificeMin) && !isThreat(position, engine);
 }
