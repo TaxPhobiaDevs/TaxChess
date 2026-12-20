@@ -163,7 +163,8 @@ function isThreat(after: Chess, move: Move): boolean {
   const opponent = mover === 'w' ? 'b' : 'w';
   const pieces = after.board().flat().filter((piece) => piece !== null && piece.color === opponent) as Array<{ square: Square; type: string }>;
   const hits = pieces.filter(({ square, type }) => {
-    if (!after.attackers(square, mover).includes(move.to)) return false;
+    // Hitting loose pawns is everyday play, not a trap.
+    if (type === 'p' || !after.attackers(square, mover).includes(move.to)) return false;
     return type === 'k' || VALUES[type] > VALUES[move.piece] || after.attackers(square, opponent).length === 0;
   });
   if (hits.length >= 2) return true;
@@ -330,6 +331,8 @@ function isTricky(after: Chess, move: Move, best: string | null | undefined, rec
   if (!isSacrifice(after, move, sacrificeMin) && !isThreat(after, move)) return false;
   if (!best) return true;
   const position = new Chess(move.before);
-  const engine = position.move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] });
+  // Shared analyses are only shape-checked on the server: an illegal engine move counts as none.
+  let engine: Move;
+  try { engine = position.move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] }); } catch { return true; }
   return !isSacrifice(position, engine, sacrificeMin) && !isThreat(position, engine);
 }

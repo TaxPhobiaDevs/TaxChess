@@ -92,6 +92,13 @@ describe('review', () => {
     const fork = ['b1c3', 'e7e5', 'c3b5', 'g8f6', 'b5c7'];
     const forked = reviewGame(fork, [...fork.slice(0, 4).map(() => result(30)), result(30, 'e2e4'), result(-20)]);
     expect(forked.classes.at(-1)).toBe('tricky');
+    // A shared analysis with an illegal engine move must not break the review.
+    const broken = reviewGame(uci, [...uci.slice(0, 4).map(() => result(30)), result(30, 'h1h8'), result(-20)]);
+    expect(broken.classes.at(-1)).toBe('tricky');
+    // A knight hitting two loose pawns is no fork: Nd4 eyes b5 and f5.
+    const pawns = ['g1f3', 'b7b5', 'e2e3', 'f7f5', 'f3d4'];
+    const quiet = reviewGame(pawns, [...pawns.slice(0, 4).map(() => result(30)), result(30, 'e2e4'), result(0)]);
+    expect(quiet.classes.at(-1)).not.toBe('tricky');
   });
   it('ranks analyses by depth, with a bonus for the full engine', () => {
     const strength = (engine: 'lite' | 'full', depth: number) => analysisStrength({ engine, depth, version: ENGINE_VERSION });
