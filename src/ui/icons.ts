@@ -52,4 +52,6 @@ export {
   StarBoldIcon as IconStar,
   LikeBoldIcon as IconLike,
   DangerTriangleBoldIcon as IconSuspicious,
+  MagnifierBoldIcon as IconReview,
+  UploadLinearIcon as IconUpload,
 } from '@solar-icons/react';
