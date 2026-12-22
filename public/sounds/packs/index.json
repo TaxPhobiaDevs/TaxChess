@@ -1,13 +1,5 @@
 [
   {
-    "id": "standard",
-    "name": "Classic",
-    "author": "Lichess contributors",
-    "source": "https://github.com/lichess-org/lila/tree/master/public/sound/standard",
-    "license": "AGPL-3.0-or-later (see LICENSE.md)",
-    "files": ["move", "capture", "low-time", "notify"]
-  },
-  {
     "id": "wood",
     "name": "Wood",
     "author": "Chessdesk contributors, Kenney",
