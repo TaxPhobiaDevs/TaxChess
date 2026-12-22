@@ -94,9 +94,9 @@ function PreviewBoard() {
   const shown = sample ? new Chess(sample.fen) : chess;
   return (
     <div className="look-board">
-      <Board fen={sample?.fen ?? position.fen} orientation="white" lastMove={sample?.lastMove ?? position.lastMove}
-        check={shown.inCheck()} dests={sample ? null : dests} playerColor={sample ? null : 'white'}
-        turn={shown.turn() === 'w' ? 'white' : 'black'} settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
+      <Board chess={shown} orientation="white" lastMove={sample?.lastMove ?? position.lastMove}
+        dests={sample ? null : dests} playerColor={sample ? null : 'white'}
+        settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
       <strong>Animazione dei pezzi</strong>
       <div className="seg" role="radiogroup" aria-label="Animazione dei pezzi">
         {(['off', 'fast', 'normal', 'slow'] as const).map((value) => (

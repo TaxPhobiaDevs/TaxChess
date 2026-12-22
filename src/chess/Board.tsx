@@ -2,26 +2,24 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { read } from '@lichess-org/chessground/fen';
-import type { Config } from '@lichess-org/chessground/config';
+import type { Chess } from 'chess.js';
 import type { Key } from '@lichess-org/chessground/types';
 import type { Color } from '@shared/clock';
 import type { UserSettings } from '@shared/types';
-import { afterPremoves, castlingOf, premoveDests, syncBoard, withCastlingTargets, type BoardMove } from './board-moves';
+import { boardPosition, castlingOf, premoveDests, syncBoard, withCastlingTargets, type BoardMove } from './board-moves';
 import { BoardMarks, squareCentre, type Mark } from './BoardMarks';
 import { ClassIcon } from './ClassIcon';
 import type { MoveClass } from './review';
 import { useDrawing } from './useDrawing';
 
 export interface BoardProps {
-  fen: string;
+  chess: Chess;
   orientation: Color;
   lastMove?: [string, string] | null;
-  check: boolean;
   /** Legal moves for the side to move; null when the viewer cannot move. */
   dests: Map<string, string[]> | null;
   /** The colour the viewer plays, or null for spectators and review. */
   playerColor: Color | null;
-  turn: Color;
   settings: UserSettings;
   /** Called when the viewer finishes a move. */
   onMove: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => void;
@@ -34,7 +32,7 @@ export interface BoardProps {
 const ANIMATION_MS = { off: 0, fast: 110, normal: 200, slow: 380 } as const;
 
 // Memoised: the game page re-renders ten times a second for the clocks, the board only needs to when its props change.
-export const Board = memo(function Board({ fen, orientation, lastMove, check, dests, playerColor, turn, settings, onMove, marks, badge }: BoardProps) {
+export const Board = memo(function Board({ chess, orientation, lastMove, dests, playerColor, settings, onMove, marks, badge }: BoardProps) {
   const frame = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const ground = useRef<Api | null>(null);
@@ -63,12 +61,12 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
   const [queue, setQueue] = useState<BoardMove[]>([]);
   /** Position the last move was sent from. Seeing it again means the move was refused, so the queue no longer holds. */
   const sentFrom = useRef('');
+  const { fen, shownFen, turn, check } = useMemo(() => boardPosition(chess, queue), [chess, queue]);
   const myTurn = playerColor !== null && playerColor === turn;
   const premoving = playerColor !== null && !myTurn && settings.premoves;
-  const shownFen = useMemo(() => (queue.length ? afterPremoves(fen, queue) : fen), [fen, queue]);
   const legal = useMemo(() => (myTurn && dests ? withCastlingTargets(dests, read(fen)) : new Map<string, string[]>()), [myTurn, dests, fen]);
-  const latest = useRef({ shownFen, legal, premoving, fen });
-  latest.current = { shownFen, legal, premoving, fen };
+  const latest = useRef({ shownFen, legal, premoving, fen, check });
+  latest.current = { shownFen, legal, premoving, fen, check };
 
   const cancelQueue = useCallback(() => {
     if (!queue.length) return false;
@@ -87,7 +85,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
     const before = read(now.shownFen);
     if (!now.premoving && !now.legal.get(move.from)?.includes(move.to)) {
       // The position changed while the piece was being dropped.
-      api.set({ fen: now.shownFen });
+      syncBoard(api, { fen: now.shownFen, check: now.check });
       return;
     }
     const castling = castlingOf(before, move);
@@ -121,13 +119,12 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
       return;
     }
     const pieces = read(shownFen);
-    const config: Config = {
+    syncBoard(api, {
       fen: shownFen,
       orientation,
       // While premoving the board believes it is the player's turn: the queue, not chessground, holds the moves.
       turnColor: premoving ? playerColor : turn,
-      // A colour, not true: true would mark the king of turnColor, which is the player's own while premoving.
-      check: check && !queue.length ? turn : false,
+      check,
       lastMove: (lastMoveKeys ? lastMoveKeys.split(' ') : undefined) as Key[] | undefined,
       coordinates: settings.coordinates,
       animation: { enabled: settings.animation !== 'off', duration: ANIMATION_MS[settings.animation] },
@@ -144,8 +141,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
         events: { after: (from, to) => onUserMove.current({ from, to }) },
       },
       premovable: { enabled: false },
-    };
-    syncBoard(api, config);
+    });
   }, [fen, shownFen, queue, orientation, lastMoveKeys, check, legal, playerColor, turn, myTurn, premoving, settings]);
 
   // If the position changes under an open promotion dialog (for example the game ends), drop it and resync.
@@ -162,7 +158,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
   const cancelPromotion = () => {
     setPromotion(null);
     // Put the pawn back by re-applying the server position.
-    ground.current?.set({ fen, lastMove: (lastMove ?? undefined) as Key[] | undefined });
+    if (ground.current) syncBoard(ground.current, { fen, check, lastMove: (lastMove ?? undefined) as Key[] | undefined });
   };
 
   const prefix = playerColor ?? orientation;

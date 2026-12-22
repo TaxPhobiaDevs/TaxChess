@@ -74,7 +74,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
 
   const boardState = useMemo(() => {
     const chess = new Chess(shown.fen);
-    return { check: chess.inCheck(), dests: legalDests(chess), turn: (chess.turn() === 'w' ? 'white' : 'black') as Color };
+    return { chess, dests: legalDests(chess) };
   }, [shown.fen]);
   const canMove = active && live && myColor === turn;
   // Stable props, so the memoised board and move list skip the clock's ten renders a second.
@@ -194,8 +194,8 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
           <div className="board-wrap">
             {!connected && active && <div className="reconnect" role="status">Riconnessione…</div>}
             <Board
-              fen={shown.fen} orientation={orientation} lastMove={lastMove}
-              check={boardState.check} dests={canMove ? boardState.dests : null} playerColor={active && live ? myColor : null} turn={boardState.turn}
+              chess={boardState.chess} orientation={orientation} lastMove={lastMove}
+              dests={canMove ? boardState.dests : null} playerColor={active && live ? myColor : null}
               settings={settings} onMove={onBoardMove}
             />
           </div>
