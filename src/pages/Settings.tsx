@@ -9,29 +9,46 @@ import { BOARD_THEMES, PIECE_SETS } from '@/lib/appearance';
 import { automaticEngineCount, MAX_ENGINES, readEngineCount, saveEngineCount } from '@/lib/engine-count';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
-import { play, unlockAudio } from '@/lib/sound';
+import { play, playMove, soundPacks, unlockAudio, type SoundPack } from '@/lib/sound';
 import { Slider } from '@/ui/Slider';
 import { Stroller } from '@/ui/Sprite';
 import { useToast } from '@/ui/common';
-import { IconCheck, IconCloudDownload, IconEngine, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
+import { IconCheck, IconCloudDownload, IconEngine, IconPlay, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
 
 /** How deep the preview opponent searches: Stockfish at this depth plays far above master level, around 3000. */
 const PREVIEW_DEPTH = 16;
 
 /** Playable preview from the starting position: move a white piece and Stockfish replies, so animation, sounds and highlights can be tried. */
 function PreviewBoard() {
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const [position, setPosition] = useState<{ fen: string; lastMove: [string, string] | null }>({ fen: DEFAULT_POSITION, lastMove: null });
+  const [sample, setSample] = useState<typeof position | null>(null);
   const chess = useMemo(() => new Chess(position.fen), [position.fen]);
   const dests = useMemo(() => legalDests(chess), [chess]);
   const engine = useRef<Promise<Engine | null> | null>(null);
 
+  // Show a legal move and return to the same position without starting an engine search.
+  const previewAnimation = (animation: UserSettings['animation']) => {
+    update({ animation });
+    if (chess.turn() === 'b' || chess.isGameOver()) return;
+    const next = new Chess(position.fen);
+    const moves = next.moves({ verbose: true });
+    const move = next.move(moves.find((candidate) => candidate.san === 'e4' && sample?.lastMove?.[1] !== 'e4')
+      ?? moves.find((candidate) => candidate.to !== sample?.lastMove?.[1]) ?? moves[0]);
+    setSample({ fen: next.fen(), lastMove: [move.from, move.to] });
+  };
+  useEffect(() => {
+    if (!sample) return;
+    const timer = window.setTimeout(() => setSample(null), 650);
+    return () => window.clearTimeout(timer);
+  }, [sample]);
+
   const apply = useCallback((move: { from: string; to: string; promotion?: string }) => {
     const next = new Chess(position.fen);
     const played = next.move(move);
-    void play(played.captured ? 'Capture' : 'Move', settings.sound, settings.volume);
+    void playMove(played.san, settings);
     setPosition({ fen: next.fen(), lastMove: [played.from, played.to] });
-  }, [position.fen, settings.sound, settings.volume]);
+  }, [position.fen, settings]);
   // Read through a ref, so a change of sound settings mid-search does not start a second search on the same engine.
   const applyRef = useRef(apply);
   applyRef.current = apply;
@@ -74,9 +91,19 @@ function PreviewBoard() {
     return () => { cancelled = true; };
   }, [over, replying, chess, getEngine, position.fen]);
 
+  const shown = sample ? new Chess(sample.fen) : chess;
   return (
-    <Board fen={position.fen} orientation="white" lastMove={position.lastMove} check={chess.inCheck()} dests={dests} playerColor="white"
-      turn={chess.turn() === 'w' ? 'white' : 'black'} settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
+    <div className="look-board">
+      <Board chess={shown} orientation="white" lastMove={sample?.lastMove ?? position.lastMove}
+        dests={sample ? null : dests} playerColor={sample ? null : 'white'}
+        settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
+      <strong>Animazione dei pezzi</strong>
+      <div className="seg" role="radiogroup" aria-label="Animazione dei pezzi">
+        {(['off', 'fast', 'normal', 'slow'] as const).map((value) => (
+          <button key={value} type="button" role="radio" aria-checked={settings.animation === value} onClick={() => previewAnimation(value)}>{{ off: 'No', fast: 'Veloce', normal: 'Normale', slow: 'Lenta' }[value]}</button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -98,7 +125,7 @@ export default function Settings() {
     <div className="settings">
       <h1 className="page-title">Impostazioni</h1>
       <div className="look">
-        <div className="look-board"><PreviewBoard /></div>
+        <PreviewBoard />
         <section className="panel look-panel" aria-label="Aspetto della scacchiera">
           <div className="pick">
             <span className="pick-title" id="theme-label">Scacchiera</span>
@@ -123,13 +150,6 @@ export default function Settings() {
           <div>
             <Toggle label="Coordinate" hint="Lettere e numeri sul bordo della scacchiera" value={settings.coordinates} onChange={(value) => set('coordinates', value)} />
             <Toggle label="Evidenzia mosse" hint="Ultima mossa e caselle raggiungibili" value={settings.highlights} onChange={(value) => set('highlights', value)} />
-            <div className="switch-row stack"><strong>Animazione dei pezzi</strong>
-              <div className="seg" role="radiogroup" aria-label="Animazione dei pezzi">
-                {(['off', 'fast', 'normal', 'slow'] as const).map((value) => (
-                  <button key={value} type="button" role="radio" aria-checked={settings.animation === value} onClick={() => set('animation', value)}>{{ off: 'No', fast: 'Veloce', normal: 'Normale', slow: 'Lenta' }[value]}</button>
-                ))}
-              </div>
-            </div>
           </div>
         </section>
       </div>
@@ -146,12 +166,51 @@ export default function Settings() {
           <h2 id="audio"><IconVolume size={24} />Suoni</h2>
           <Toggle label="Suoni attivi" value={settings.sound} onChange={(value) => { set('sound', value); unlockAudio(); }} />
           <Slider label="Volume" value={settings.volume} min={0} max={1} step={0.05} format={(value) => `${Math.round(value * 100)}%`} disabled={!settings.sound}
-            onChange={(value) => set('volume', value)} onRelease={() => { unlockAudio(); void play('Move', settings.sound, settings.volume); }} />
+            onChange={(value) => set('volume', value)} onRelease={() => { unlockAudio(); void play('move', settings); }} />
+          <SoundPacks />
           <Stroller who="snail" tile={60} seconds={40} />
         </section>
 
         <EnginePanel />
       </div>
+    </div>
+  );
+}
+
+function SoundPacks() {
+  const { settings, update } = useSettings();
+  const toast = useToast();
+  const [packs, setPacks] = useState<SoundPack[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    void soundPacks().then(setPacks).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
+
+  const preview = async (id: string) => {
+    unlockAudio();
+    const files = packs?.find((pack) => pack.id === id)?.files;
+    const sample = files?.includes('move') ? 'move' : files?.[0] ?? 'move';
+    const played = await play(sample, { ...settings, soundPack: id });
+    if (!played) toast('Audio non disponibile', 'error');
+  };
+  const selected = packs?.some(({ id }) => id === settings.soundPack) ? settings.soundPack : 'default';
+  return (
+    <div className="sound-packs" role="group" aria-label="Pacchetti audio">
+      <strong>Pacchetti audio</strong>
+      {[{ id: 'default', name: 'Standard' }, ...(packs ?? [])].map(({ id, name }) => (
+        <div className="sound-pack" key={id}>
+          <button type="button" className="btn" aria-pressed={selected === id} onClick={() => update({ soundPack: id })}>
+            {selected === id && <IconCheck size={18} />}{name}
+          </button>
+          <button type="button" className="btn btn-icon" aria-label={`Ascolta ${name}`} disabled={!settings.sound || !settings.volume} onClick={() => void preview(id)}>
+            <IconPlay size={18} />
+          </button>
+        </div>
+      ))}
+      {failed ? <button type="button" className="btn" onClick={load}>Ricarica pacchetti</button>
+        : !packs && <span role="status" className="muted small">Caricamento pacchetti...</span>}
     </div>
   );
 }

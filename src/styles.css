@@ -442,7 +442,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .settings { padding: 28px clamp(20px, 2.4vw, 40px) 36px; display: grid; gap: var(--gap); }
 .settings .page-title { margin-bottom: -4px; }
 .look { display: grid; grid-template-columns: clamp(340px, 36vw, 560px) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
-.look-board { align-self: start; }
+.look-board { align-self: start; display: grid; gap: 12px; }
+.look-board .seg button { flex: 1; padding-inline: 6px; }
 .look-panel { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; container-type: inline-size; }
 .pick { display: grid; gap: 8px; }
 .pick-title { font-weight: 900; font-size: 18px; }
@@ -458,6 +459,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .settings-row { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: var(--gap); }
 .sound-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; overflow: hidden; }
 .sound-panel .stroller { margin-top: auto; }
+.sound-packs { display: grid; gap: 12px; margin-block: 10px 8px; }
+.sound-pack { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; }
+.sound-pack .btn:first-child { white-space: normal; overflow-wrap: anywhere; padding-inline: 8px; }
+.sound-pack .btn[aria-pressed='true'] { background: var(--well); color: var(--yellow); }
 .engine-info { flex: 1; }
 .engine-actions { display: flex; gap: 8px; flex: none; }
 .engine-progress { height: 12px; margin-top: 8px; }

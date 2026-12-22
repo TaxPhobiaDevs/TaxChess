@@ -16,7 +16,7 @@ import { useAuth } from '@/lib/auth';
 import { useDocumentTitle, useTick } from '@/lib/hooks';
 import { serverNow } from '@/lib/server-time';
 import { useSettings } from '@/lib/settings';
-import { play } from '@/lib/sound';
+import { play, playMove } from '@/lib/sound';
 import { Dialog, Spinner, useToast } from '@/ui/common';
 import { IconBrain, IconEye, IconFirst, IconFlag, IconFlip, IconLast, IconLogin, IconNext, IconPrev, IconShare } from '@/ui/icons';
 import { Scene } from '@/ui/Sprite';
@@ -74,7 +74,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
 
   const boardState = useMemo(() => {
     const chess = new Chess(shown.fen);
-    return { check: chess.inCheck(), dests: legalDests(chess), turn: (chess.turn() === 'w' ? 'white' : 'black') as Color };
+    return { chess, dests: legalDests(chess) };
   }, [shown.fen]);
   const canMove = active && live && myColor === turn;
   // Stable props, so the memoised board and move list skip the clock's ten renders a second.
@@ -109,22 +109,22 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
     // A move made while looking at an earlier position does not change the board.
     if (!live && game.ply > previousPly.current) {
       const san = game.san[game.san.length - 1] ?? '';
-      void play(san.includes('x') ? 'Capture' : 'Move', settings.sound, settings.volume);
+      void playMove(san, settings);
     }
     previousPly.current = game.ply;
-  }, [live, game.ply, game.san, settings.sound, settings.volume]);
+  }, [live, game.ply, game.san, settings]);
   useEffect(() => {
-    if (previousStatus.current === 'active' && game.status !== 'active') void play('GenericNotify', settings.sound, settings.volume);
+    if (previousStatus.current === 'active' && game.status !== 'active') void play('end', settings);
     previousStatus.current = game.status;
-  }, [game.status, settings.sound, settings.volume]);
+  }, [game.status, settings]);
   const myRemaining = myColor ? remaining(myColor) : Infinity;
   useEffect(() => {
     if (clockRunning && myColor === turn && myRemaining < 10_000 && !lowSounded.current) {
       lowSounded.current = true;
-      void play('LowTime', settings.sound, settings.volume);
+      void play('low-time', settings);
     }
     if (myRemaining >= 10_000) lowSounded.current = false;
-  }, [clockRunning, myColor, turn, myRemaining, settings.sound, settings.volume]);
+  }, [clockRunning, myColor, turn, myRemaining, settings]);
 
   // Surface server errors as toasts; they do not move the layout.
   useEffect(() => { if (error) { toast(error, 'error'); clearError(); } }, [error, toast, clearError]);
@@ -194,8 +194,8 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
           <div className="board-wrap">
             {!connected && active && <div className="reconnect" role="status">Riconnessione…</div>}
             <Board
-              fen={shown.fen} orientation={orientation} lastMove={lastMove}
-              check={boardState.check} dests={canMove ? boardState.dests : null} playerColor={active && live ? myColor : null} turn={boardState.turn}
+              chess={boardState.chess} orientation={orientation} lastMove={lastMove}
+              dests={canMove ? boardState.dests : null} playerColor={active && live ? myColor : null}
               settings={settings} onMove={onBoardMove}
             />
           </div>
