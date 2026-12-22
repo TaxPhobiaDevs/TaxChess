@@ -442,7 +442,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .settings { padding: 28px clamp(20px, 2.4vw, 40px) 36px; display: grid; gap: var(--gap); }
 .settings .page-title { margin-bottom: -4px; }
 .look { display: grid; grid-template-columns: clamp(340px, 36vw, 560px) minmax(0, 1fr); gap: var(--gap); align-items: stretch; }
-.look-board { align-self: start; }
+.look-board { align-self: start; display: grid; gap: 12px; }
+.look-board .seg button { flex: 1; padding-inline: 6px; }
 .look-panel { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; container-type: inline-size; }
 .pick { display: grid; gap: 8px; }
 .pick-title { font-weight: 900; font-size: 18px; }

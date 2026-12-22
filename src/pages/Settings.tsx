@@ -20,11 +20,28 @@ const PREVIEW_DEPTH = 16;
 
 /** Playable preview from the starting position: move a white piece and Stockfish replies, so animation, sounds and highlights can be tried. */
 function PreviewBoard() {
-  const { settings } = useSettings();
+  const { settings, update } = useSettings();
   const [position, setPosition] = useState<{ fen: string; lastMove: [string, string] | null }>({ fen: DEFAULT_POSITION, lastMove: null });
+  const [sample, setSample] = useState<typeof position | null>(null);
   const chess = useMemo(() => new Chess(position.fen), [position.fen]);
   const dests = useMemo(() => legalDests(chess), [chess]);
   const engine = useRef<Promise<Engine | null> | null>(null);
+
+  // Show a legal move and return to the same position without starting an engine search.
+  const previewAnimation = (animation: UserSettings['animation']) => {
+    update({ animation });
+    if (chess.turn() === 'b' || chess.isGameOver()) return;
+    const next = new Chess(position.fen);
+    const moves = next.moves({ verbose: true });
+    const move = next.move(moves.find((candidate) => candidate.san === 'e4' && sample?.lastMove?.[1] !== 'e4')
+      ?? moves.find((candidate) => candidate.to !== sample?.lastMove?.[1]) ?? moves[0]);
+    setSample({ fen: next.fen(), lastMove: [move.from, move.to] });
+  };
+  useEffect(() => {
+    if (!sample) return;
+    const timer = window.setTimeout(() => setSample(null), 650);
+    return () => window.clearTimeout(timer);
+  }, [sample]);
 
   const apply = useCallback((move: { from: string; to: string; promotion?: string }) => {
     const next = new Chess(position.fen);
@@ -74,9 +91,19 @@ function PreviewBoard() {
     return () => { cancelled = true; };
   }, [over, replying, chess, getEngine, position.fen]);
 
+  const shown = sample ? new Chess(sample.fen) : chess;
   return (
-    <Board fen={position.fen} orientation="white" lastMove={position.lastMove} check={chess.inCheck()} dests={dests} playerColor="white"
-      turn={chess.turn() === 'w' ? 'white' : 'black'} settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
+    <div className="look-board">
+      <Board fen={sample?.fen ?? position.fen} orientation="white" lastMove={sample?.lastMove ?? position.lastMove}
+        check={shown.inCheck()} dests={sample ? null : dests} playerColor={sample ? null : 'white'}
+        turn={shown.turn() === 'w' ? 'white' : 'black'} settings={settings} onMove={(from, to, promotion) => apply({ from, to, promotion })} />
+      <strong>Animazione dei pezzi</strong>
+      <div className="seg" role="radiogroup" aria-label="Animazione dei pezzi">
+        {(['off', 'fast', 'normal', 'slow'] as const).map((value) => (
+          <button key={value} type="button" role="radio" aria-checked={settings.animation === value} onClick={() => previewAnimation(value)}>{{ off: 'No', fast: 'Veloce', normal: 'Normale', slow: 'Lenta' }[value]}</button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -98,7 +125,7 @@ export default function Settings() {
     <div className="settings">
       <h1 className="page-title">Impostazioni</h1>
       <div className="look">
-        <div className="look-board"><PreviewBoard /></div>
+        <PreviewBoard />
         <section className="panel look-panel" aria-label="Aspetto della scacchiera">
           <div className="pick">
             <span className="pick-title" id="theme-label">Scacchiera</span>
@@ -123,13 +150,6 @@ export default function Settings() {
           <div>
             <Toggle label="Coordinate" hint="Lettere e numeri sul bordo della scacchiera" value={settings.coordinates} onChange={(value) => set('coordinates', value)} />
             <Toggle label="Evidenzia mosse" hint="Ultima mossa e caselle raggiungibili" value={settings.highlights} onChange={(value) => set('highlights', value)} />
-            <div className="switch-row stack"><strong>Animazione dei pezzi</strong>
-              <div className="seg" role="radiogroup" aria-label="Animazione dei pezzi">
-                {(['off', 'fast', 'normal', 'slow'] as const).map((value) => (
-                  <button key={value} type="button" role="radio" aria-checked={settings.animation === value} onClick={() => set('animation', value)}>{{ off: 'No', fast: 'Veloce', normal: 'Normale', slow: 'Lenta' }[value]}</button>
-                ))}
-              </div>
-            </div>
           </div>
         </section>
       </div>

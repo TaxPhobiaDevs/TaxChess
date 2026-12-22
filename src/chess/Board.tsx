@@ -47,7 +47,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
   useLayoutEffect(() => {
     if (!host.current) return;
     const api = Chessground(host.current, {
-      animation: { enabled: true, duration: 200 },
+      animation: { enabled: false },
       draggable: { enabled: true, showGhost: true, distance: 3 },
       highlight: { lastMove: true, check: true },
       // Castling is completed by the next position, so the rook slides too.

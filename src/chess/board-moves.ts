@@ -9,6 +9,7 @@ import type { Color } from '@shared/clock';
 export function syncBoard(api: Api, config: Config) {
   const previousCheck = api.state.check;
   const coordinatesChanged = api.state.coordinates !== config.coordinates;
+  if (config.animation?.enabled === false) api.state.animation.current = undefined;
   api.set(config);
   // Coordinates need a rebuild. A changed check marker must paint before input resumes.
   if (coordinatesChanged) api.redrawAll();

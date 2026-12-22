@@ -93,7 +93,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   premoves: true,
   autoQueen: false,
   confirmResign: true,
-  animation: 'normal',
+  animation: 'off',
   engine: 'lite',
   analysisDepth: 16,
   reviewModel: 'chesscom',
