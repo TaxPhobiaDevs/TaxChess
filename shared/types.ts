@@ -70,6 +70,7 @@ export interface UserSettings {
   pieceSet: string;
   boardTheme: string;
   sound: boolean;
+  soundPack: string;
   volume: number;
   coordinates: boolean;
   highlights: boolean;
@@ -87,6 +88,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pieceSet: 'cburnett',
   boardTheme: 'blue',
   sound: true,
+  soundPack: 'default',
   volume: 0.7,
   coordinates: true,
   highlights: true,

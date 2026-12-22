@@ -459,6 +459,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .settings-row { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: var(--gap); }
 .sound-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; overflow: hidden; }
 .sound-panel .stroller { margin-top: auto; }
+.sound-packs { display: grid; gap: 12px; margin-block: 10px 8px; }
+.sound-pack { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; }
+.sound-pack .btn:first-child { white-space: normal; overflow-wrap: anywhere; padding-inline: 8px; }
+.sound-pack .btn[aria-pressed='true'] { background: var(--well); color: var(--yellow); }
 .engine-info { flex: 1; }
 .engine-actions { display: flex; gap: 8px; flex: none; }
 .engine-progress { height: 12px; margin-top: 8px; }

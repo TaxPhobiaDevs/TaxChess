@@ -9,11 +9,11 @@ import { BOARD_THEMES, PIECE_SETS } from '@/lib/appearance';
 import { automaticEngineCount, MAX_ENGINES, readEngineCount, saveEngineCount } from '@/lib/engine-count';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useSettings } from '@/lib/settings';
-import { play, unlockAudio } from '@/lib/sound';
+import { play, playMove, soundPacks, unlockAudio, type SoundPack } from '@/lib/sound';
 import { Slider } from '@/ui/Slider';
 import { Stroller } from '@/ui/Sprite';
 import { useToast } from '@/ui/common';
-import { IconCheck, IconCloudDownload, IconEngine, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
+import { IconCheck, IconCloudDownload, IconEngine, IconPlay, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
 
 /** How deep the preview opponent searches: Stockfish at this depth plays far above master level, around 3000. */
 const PREVIEW_DEPTH = 16;
@@ -46,9 +46,9 @@ function PreviewBoard() {
   const apply = useCallback((move: { from: string; to: string; promotion?: string }) => {
     const next = new Chess(position.fen);
     const played = next.move(move);
-    void play(played.captured ? 'Capture' : 'Move', settings.sound, settings.volume);
+    void playMove(played.san, settings);
     setPosition({ fen: next.fen(), lastMove: [played.from, played.to] });
-  }, [position.fen, settings.sound, settings.volume]);
+  }, [position.fen, settings]);
   // Read through a ref, so a change of sound settings mid-search does not start a second search on the same engine.
   const applyRef = useRef(apply);
   applyRef.current = apply;
@@ -166,12 +166,51 @@ export default function Settings() {
           <h2 id="audio"><IconVolume size={24} />Suoni</h2>
           <Toggle label="Suoni attivi" value={settings.sound} onChange={(value) => { set('sound', value); unlockAudio(); }} />
           <Slider label="Volume" value={settings.volume} min={0} max={1} step={0.05} format={(value) => `${Math.round(value * 100)}%`} disabled={!settings.sound}
-            onChange={(value) => set('volume', value)} onRelease={() => { unlockAudio(); void play('Move', settings.sound, settings.volume); }} />
+            onChange={(value) => set('volume', value)} onRelease={() => { unlockAudio(); void play('move', settings); }} />
+          <SoundPacks />
           <Stroller who="snail" tile={60} seconds={40} />
         </section>
 
         <EnginePanel />
       </div>
+    </div>
+  );
+}
+
+function SoundPacks() {
+  const { settings, update } = useSettings();
+  const toast = useToast();
+  const [packs, setPacks] = useState<SoundPack[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = () => {
+    setFailed(false);
+    void soundPacks().then(setPacks).catch(() => setFailed(true));
+  };
+  useEffect(load, []);
+
+  const preview = async (id: string) => {
+    unlockAudio();
+    const files = packs?.find((pack) => pack.id === id)?.files;
+    const sample = files?.includes('move') ? 'move' : files?.[0] ?? 'move';
+    const played = await play(sample, { ...settings, soundPack: id });
+    if (!played) toast('Audio non disponibile', 'error');
+  };
+  const selected = packs?.some(({ id }) => id === settings.soundPack) ? settings.soundPack : 'default';
+  return (
+    <div className="sound-packs" role="group" aria-label="Pacchetti audio">
+      <strong>Pacchetti audio</strong>
+      {[{ id: 'default', name: 'Standard' }, ...(packs ?? [])].map(({ id, name }) => (
+        <div className="sound-pack" key={id}>
+          <button type="button" className="btn" aria-pressed={selected === id} onClick={() => update({ soundPack: id })}>
+            {selected === id && <IconCheck size={18} />}{name}
+          </button>
+          <button type="button" className="btn btn-icon" aria-label={`Ascolta ${name}`} disabled={!settings.sound || !settings.volume} onClick={() => void preview(id)}>
+            <IconPlay size={18} />
+          </button>
+        </div>
+      ))}
+      {failed ? <button type="button" className="btn" onClick={load}>Ricarica pacchetti</button>
+        : !packs && <span role="status" className="muted small">Caricamento pacchetti...</span>}
     </div>
   );
 }
