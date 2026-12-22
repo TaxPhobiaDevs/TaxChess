@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import { read } from '@lichess-org/chessground/fen';
@@ -6,7 +6,7 @@ import type { Config } from '@lichess-org/chessground/config';
 import type { Key } from '@lichess-org/chessground/types';
 import type { Color } from '@shared/clock';
 import type { UserSettings } from '@shared/types';
-import { afterPremoves, castlingOf, premoveDests, withCastlingTargets, type BoardMove } from './board-moves';
+import { afterPremoves, castlingOf, premoveDests, syncBoard, withCastlingTargets, type BoardMove } from './board-moves';
 import { BoardMarks, squareCentre, type Mark } from './BoardMarks';
 import { ClassIcon } from './ClassIcon';
 import type { MoveClass } from './review';
@@ -44,7 +44,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!host.current) return;
     const api = Chessground(host.current, {
       animation: { enabled: true, duration: 200 },
@@ -107,7 +107,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
     onMoveRef.current(played.from, played.to, before.get(move.from as Key)?.role === 'pawn' && /[18]$/.test(move.to) ? 'q' : undefined);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const api = ground.current;
     if (!api) return;
     if (queue.length && !premoving) {
@@ -145,10 +145,7 @@ export const Board = memo(function Board({ fen, orientation, lastMove, check, de
       },
       premovable: { enabled: false },
     };
-    // chessground only builds the coordinates when it redraws from scratch, so set() alone never shows or hides them.
-    const coordinatesChanged = api.state.coordinates !== settings.coordinates;
-    api.set(config);
-    if (coordinatesChanged) api.redrawAll();
+    syncBoard(api, config);
   }, [fen, shownFen, queue, orientation, lastMoveKeys, check, legal, playerColor, turn, myTurn, premoving, settings]);
 
   // If the position changes under an open promotion dialog (for example the game ends), drop it and resync.

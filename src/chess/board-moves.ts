@@ -2,7 +2,18 @@ import { read, write } from '@lichess-org/chessground/fen';
 import { premove } from '@lichess-org/chessground/premove';
 import type { HeadlessState } from '@lichess-org/chessground/state';
 import type { Key, Pieces } from '@lichess-org/chessground/types';
+import type { Api } from '@lichess-org/chessground/api';
+import type { Config } from '@lichess-org/chessground/config';
 import type { Color } from '@shared/clock';
+
+export function syncBoard(api: Api, config: Config) {
+  const previousCheck = api.state.check;
+  const coordinatesChanged = api.state.coordinates !== config.coordinates;
+  api.set(config);
+  // Coordinates need a rebuild. A changed check marker must paint before input resumes.
+  if (coordinatesChanged) api.redrawAll();
+  else if (previousCheck !== api.state.check) api.state.dom.redrawNow();
+}
 
 export interface BoardMove { from: string; to: string }
 export type Dests = Map<string, string[]>;
