@@ -1,0 +1,42 @@
+[
+  {
+    "id": "wood",
+    "name": "Wood",
+    "author": "Chessdesk contributors, Kenney",
+    "source": "https://github.com/chessdesk/chessdesk/tree/90a48d1964807795a927212ad2271d2e691397cf/plugins/wood-sounds",
+    "license": "GPL-3.0-or-later (wood knocks CC0-1.0)",
+    "files": ["move", "capture", "check", "end", "low-time", "notify"]
+  },
+  {
+    "id": "soft",
+    "name": "Soft",
+    "author": "Chessdesk contributors",
+    "source": "https://github.com/chessdesk/chessdesk/tree/90a48d1964807795a927212ad2271d2e691397cf/plugins/soft-sounds",
+    "license": "GPL-3.0-or-later",
+    "files": ["move", "capture", "check", "end", "low-time", "notify"]
+  },
+  {
+    "id": "piano",
+    "name": "Piano",
+    "author": "Enigmahack",
+    "source": "https://github.com/lichess-org/lila/tree/223de427ffbb8149f31ff91f90f9978897fce391/public/sound/piano",
+    "license": "AGPL-3.0-or-later",
+    "files": ["move", "capture", "check", "end", "low-time", "notify"]
+  },
+  {
+    "id": "futuristic",
+    "name": "Futuristic",
+    "author": "Enigmahack",
+    "source": "https://github.com/lichess-org/lila/tree/223de427ffbb8149f31ff91f90f9978897fce391/public/sound/futuristic",
+    "license": "AGPL-3.0-or-later",
+    "files": ["move", "capture", "check", "end", "low-time", "notify"]
+  },
+  {
+    "id": "nes",
+    "name": "NES",
+    "author": "Enigmahack",
+    "source": "https://github.com/lichess-org/lila/tree/223de427ffbb8149f31ff91f90f9978897fce391/public/sound/nes",
+    "license": "AGPL-3.0-or-later",
+    "files": ["move", "capture", "check", "end", "low-time", "notify"]
+  }
+]

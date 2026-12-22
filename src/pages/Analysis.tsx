@@ -190,8 +190,8 @@ export default function Analysis({ imported = false }: { imported?: boolean }) {
       <section className="board-col" aria-label="Scacchiera">
         {name(top)}
         <Board
-          fen={position.fen} orientation={orientation} lastMove={position.move ? [position.move.from, position.move.to] : null}
-          check={chessHere.inCheck()} dests={dests} playerColor={turn} turn={turn}
+          chess={chessHere} orientation={orientation} lastMove={position.move ? [position.move.from, position.move.to] : null}
+          dests={dests} playerColor={turn}
           settings={settings} onMove={onMove} marks={marks} badge={value && position.move ? { square: position.move.to, value } : null}
         />
         {name(orientation)}

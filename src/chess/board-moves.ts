@@ -2,7 +2,27 @@ import { read, write } from '@lichess-org/chessground/fen';
 import { premove } from '@lichess-org/chessground/premove';
 import type { HeadlessState } from '@lichess-org/chessground/state';
 import type { Key, Pieces } from '@lichess-org/chessground/types';
+import type { Api } from '@lichess-org/chessground/api';
+import type { Config } from '@lichess-org/chessground/config';
 import type { Color } from '@shared/clock';
+import type { Chess } from 'chess.js';
+
+export function boardPosition(chess: Chess, queue: BoardMove[]) {
+  const fen = chess.fen();
+  const turn: Color = chess.turn() === 'w' ? 'white' : 'black';
+  // Chessground's turnColor can be the premoving player. Only the real side to move can be in check.
+  const check: Color | false = !queue.length && chess.inCheck() ? turn : false;
+  return { fen, turn, check, shownFen: queue.length ? afterPremoves(fen, queue) : fen };
+}
+
+export function syncBoard(api: Api, config: Config & { check: Color | false }) {
+  const coordinatesChanged = config.coordinates !== undefined && api.state.coordinates !== config.coordinates;
+  if (config.animation?.enabled === false) api.state.animation.current = undefined;
+  api.set(config);
+  // A local move clears state.check before React sees it. Only an active animation already painted the move.
+  if (coordinatesChanged) api.redrawAll();
+  else if (!api.state.animation.current) api.state.dom.redrawNow();
+}
 
 export interface BoardMove { from: string; to: string }
 export type Dests = Map<string, string[]>;
@@ -70,5 +90,14 @@ export function afterPremoves(fen: string, queue: BoardMove[]): string {
 /** Every square each piece of `color` could reach on its next turn, once the opponent has moved. */
 export function premoveDests(state: HeadlessState, pieces: Pieces, color: Color): Dests {
   const waiting = { ...state, pieces, turnColor: color === 'white' ? 'black' : 'white' } as HeadlessState;
-  return new Map([...pieces].filter(([, piece]) => piece.color === color).map(([key]) => [key, premove(waiting, key)]));
+  const dests: Dests = new Map();
+  for (const [from, piece] of pieces) {
+    if (piece.color !== color) continue;
+    dests.set(from, premove(waiting, from).filter((to) => {
+      const target = pieces.get(to);
+      // The opponent cannot move our king away. Rook onto king is a castling gesture.
+      return target?.role !== 'king' || target.color !== color || !!castlingOf(pieces, { from, to });
+    }));
+  }
+  return dests;
 }

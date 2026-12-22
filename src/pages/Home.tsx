@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_POSITION } from 'chess.js';
+import { Chess } from 'chess.js';
 import { Link, useNavigate } from 'react-router';
 import { categoryOf, CATEGORY_LABEL, formatControl, isValidControl, PRESETS, type TimeControl } from '@shared/time-controls';
 import { displayRating, INITIAL_RATING } from '@shared/glicko';
@@ -100,8 +100,8 @@ export default function Home() {
         <PreviewStrip name={opponent?.username ?? 'Avversario'} avatar={opponent?.avatar_url} ms={resumable ? (resumeColor === 'white' ? resumable.black_ms : resumable.white_ms) : control.base * 1000} />
         <div className="board-wrap">
           <Board
-            fen={resumable?.fen ?? DEFAULT_POSITION} orientation={resumable ? resumeColor : color === 'black' ? 'black' : 'white'}
-            check={false} dests={null} playerColor={null} turn="white" settings={settings} onMove={() => undefined}
+            chess={new Chess(resumable?.fen)} orientation={resumable ? resumeColor : color === 'black' ? 'black' : 'white'}
+            dests={null} playerColor={null} settings={settings} onMove={() => undefined}
           />
           {resumable && (
             <div className="resume">
