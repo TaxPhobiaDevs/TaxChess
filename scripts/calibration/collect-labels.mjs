@@ -17,6 +17,7 @@
  *   --executable-path <path>                  Path to a browser executable
  *   --cdp-url <url>                           Connect to an already-open browser via CDP
  *   --login                                   Open chess.com/login and wait for Enter first
+ *   --debug                                   Log JSON/WebSocket/DOM diagnostics on miss
  *   --dry-run                                 Show plan without launching a browser
  */
 
@@ -80,6 +81,7 @@ function parseArgs(argv) {
   let executablePath = null;
   let cdpUrl = null;
   let loginFirst = false;
+  let debug = false;
   let dryRun = false;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -90,6 +92,8 @@ function parseArgs(argv) {
       onlyAnalysed = true;
     } else if (arg === '--login') {
       loginFirst = true;
+    } else if (arg === '--debug') {
+      debug = true;
     } else if (arg === '--group') {
       group = args[++i];
     } else if (arg === '--split') {
@@ -151,6 +155,7 @@ function parseArgs(argv) {
     executablePath: executablePath ? path.resolve(executablePath) : null,
     cdpUrl,
     loginFirst,
+    debug,
     dryRun,
   };
 }
@@ -173,6 +178,7 @@ function printUsage() {
       '  --executable-path <path>                  Path to a browser executable',
       '  --cdp-url <url>                           Connect to an already-open browser via CDP',
       '  --login                                   Open chess.com/login and wait for Enter first',
+      '  --debug                                   Log JSON/WebSocket/DOM diagnostics on miss',
       '  --dry-run                                 Print pending games without launching browser',
     ].join('\n'),
   );
@@ -801,17 +807,103 @@ function buildBlockerInstructions(blocker, profileDir) {
   return lines.join('\n');
 }
 
-async function collectOneGame(page, game, labelsDir, profileDir) {
+function sanitizeDebugUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    for (const key of ['token', 'auth', 'key', 'session', 'jwt', 'code', 'signature']) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, '<redacted>');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function summarizeTopLevelKeys(json) {
+  if (json === null || json === undefined) return 'null';
+  if (Array.isArray(json)) return `array(len=${json.length})`;
+  if (typeof json === 'object') {
+    const keys = Object.keys(json).slice(0, 15);
+    return keys.length > 0 ? keys.join(', ') : '(empty object)';
+  }
+  return typeof json;
+}
+
+async function printDomDiagnostics(page) {
+  const diag = await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button, [role="tab"], a'))
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter((text) => text && /review|moves|analysis|start|retry/i.test(text));
+    const uniqueButtons = Array.from(new Set(buttons)).slice(0, 15);
+
+    const counts = {
+      '[data-ply]': document.querySelectorAll('[data-ply]').length,
+      '[data-node]': document.querySelectorAll('[data-node]').length,
+      'wc-vertical-move-list': document.querySelectorAll('wc-vertical-move-list').length,
+      '[class*="classification"]': document.querySelectorAll('[class*="classification"]').length,
+      '[class*="move-list"]': document.querySelectorAll('[class*="move-list"]').length,
+    };
+
+    const moveLike = Array.from(
+      document.querySelectorAll('[data-ply], [data-node], wc-vertical-move-list .node, [class*="move-node"]'),
+    )
+      .slice(0, 3)
+      .map((el) => el.outerHTML.replace(/\s+/g, ' ').slice(0, 300));
+
+    const shadowHosts = Array.from(document.querySelectorAll('*'))
+      .filter((el) => el.tagName.includes('-') && el.shadowRoot)
+      .map((el) => el.tagName.toLowerCase());
+    const uniqueShadowHosts = Array.from(new Set(shadowHosts)).slice(0, 20);
+
+    return { buttons: uniqueButtons, counts, moveLike, shadowHosts: uniqueShadowHosts };
+  });
+
+  console.log('[DEBUG] Visible buttons/tabs (review|moves|analysis|start|retry):');
+  if (diag.buttons.length === 0) {
+    console.log('  (none)');
+  } else {
+    for (const label of diag.buttons) {
+      console.log(`  - ${label.slice(0, 100)}`);
+    }
+  }
+  console.log('[DEBUG] DOM counts:', JSON.stringify(diag.counts));
+  if (diag.moveLike.length > 0) {
+    console.log('[DEBUG] First move-like nodes:');
+    for (const html of diag.moveLike) {
+      console.log(`  ${html}`);
+    }
+  } else {
+    console.log('[DEBUG] First move-like nodes: (none)');
+  }
+  console.log('[DEBUG] Custom elements with open shadowRoot:', diag.shadowHosts.length > 0 ? diag.shadowHosts.join(', ') : '(none)');
+}
+
+async function collectOneGame(page, game, labelsDir, profileDir, { debug = false } = {}) {
   const url = `https://www.chess.com/analysis/game/live/${game.id}?tab=review`;
   let captured = null;
+  const debugJsonLogs = [];
+  const debugWsLogs = [];
+  const wsKeywordRe = /classification|accuracy|caps|brilliant|blunder|positions/i;
+  const secretFieldRe = /cookie|authorization|bearer|token|password|secret/i;
 
   const onResponse = async (response) => {
     const responseUrl = response.url();
-    if (!isLikelyReviewResponseUrl(responseUrl)) return;
     const contentType = response.headers()['content-type'] || '';
-    if (!contentType.includes('application/json')) return;
+    const isJson = contentType.includes('application/json');
+    const isReviewUrl = isLikelyReviewResponseUrl(responseUrl);
+    if (!isJson) return;
+    if (!isReviewUrl && !debug) return;
+
     try {
       const json = await response.json();
+      if (debug) {
+        debugJsonLogs.push({
+          status: response.status(),
+          url: sanitizeDebugUrl(responseUrl),
+          keys: summarizeTopLevelKeys(json),
+        });
+      }
+      if (!isReviewUrl) return;
       const extracted = extractMovesFromJsonPayload(json);
       if (extracted && extracted.moves.length > 0 && (!captured || extracted.moves.length > captured.moves.length)) {
         captured = extracted;
@@ -821,11 +913,28 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
     }
   };
 
+  const onWebSocket = (ws) => {
+    const wsUrl = sanitizeDebugUrl(ws.url());
+    ws.on('framereceived', (frame) => {
+      const payload = typeof frame.payload === 'string' ? frame.payload : '';
+      if (!payload || !wsKeywordRe.test(payload) || secretFieldRe.test(payload)) return;
+      if (debugWsLogs.length < 15) {
+        debugWsLogs.push({ url: wsUrl, snippet: payload.slice(0, 300) });
+      }
+    });
+  };
+
   page.on('response', onResponse);
+  if (debug) {
+    page.on('websocket', onWebSocket);
+  }
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
 
-    const deadline = Date.now() + 20_000;
+    const baseTimeoutMs = 25_000;
+    const maxTimeoutMs = 45_000;
+    const startTime = Date.now();
+    let deadline = startTime + baseTimeoutMs;
     let extraction = null;
 
     while (Date.now() < deadline) {
@@ -848,6 +957,18 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
         }
       }
 
+      // Extend poll window slightly if a review progress bar appears to still be running.
+      if (Date.now() + 2000 >= deadline && deadline - startTime < maxTimeoutMs) {
+        const isReviewRunning = await page.evaluate(() => {
+          return Boolean(
+            document.querySelector('[class*="progress-bar"], [role="progressbar"], [class*="review-loading"]'),
+          );
+        }).catch(() => false);
+        if (isReviewRunning) {
+          deadline = Math.min(startTime + maxTimeoutMs, deadline + 5_000);
+        }
+      }
+
       await sleep(1000);
     }
 
@@ -856,6 +977,23 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
       if (blocker) {
         console.error(buildBlockerInstructions(blocker, profileDir));
         return { status: 'blocked', blocker };
+      }
+      if (debug) {
+        const title = await page.title().catch(() => '');
+        console.log(`[DEBUG] Final URL  : ${sanitizeDebugUrl(page.url())}`);
+        console.log(`[DEBUG] Page title : ${title}`);
+        console.log(`[DEBUG] JSON responses (${debugJsonLogs.length}):`);
+        for (const entry of debugJsonLogs.slice(0, 40)) {
+          console.log(`  ${entry.status} ${entry.url} -> keys: ${entry.keys}`);
+        }
+        if (debugJsonLogs.length > 40) {
+          console.log(`  ... and ${debugJsonLogs.length - 40} more`);
+        }
+        console.log(`[DEBUG] WebSocket matches (${debugWsLogs.length}):`);
+        for (const entry of debugWsLogs) {
+          console.log(`  ${entry.url} -> ${entry.snippet}`);
+        }
+        await printDomDiagnostics(page);
       }
       return { status: 'missing' };
     }
@@ -878,6 +1016,9 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
     return { status: 'saved', count: extraction.moves.length, expected: game.uci.length, partial };
   } finally {
     page.off('response', onResponse);
+    if (debug) {
+      page.off('websocket', onWebSocket);
+    }
   }
 }
 
@@ -993,7 +1134,7 @@ async function main() {
       while (retryGame && !stopRequested) {
         retryGame = false;
         try {
-          const result = await collectOneGame(page, game, labelsDir, opts.profileDir);
+          const result = await collectOneGame(page, game, labelsDir, opts.profileDir, { debug: opts.debug });
           if (result.status === 'blocked') {
             const canPause =
               process.stdin.isTTY &&
