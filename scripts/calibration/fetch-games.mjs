@@ -1,4 +1,5 @@
 // Usage: node scripts/calibration/fetch-games.mjs <out folder>
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, renameSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Chess, DEFAULT_POSITION } from 'chess.js';
@@ -41,7 +42,9 @@ function add(game, group) {
   if (Result === '*' && game.white.result === 'aborted') return false;
   if (!result) throw new Error(`Unknown outcome for ${id}`);
   const uci = chess.history({ verbose: true }).map(move => move.lan);
-  const split = Number(id) % 10 < 7 ? 'train' : 'test';
+  // Chess.com game IDs have unevenly distributed last digits.
+  const bucket = createHash('sha256').update(id).digest().readUInt32BE() % 10;
+  const split = bucket < 7 ? 'train' : 'test';
   const ratings = { white: game.white.rating, black: game.black.rating };
   const { white, black } = game.accuracies;
   games.set(id, { id, group, split, timeClass: game.time_class, uci, ratings, accuracy: { white, black }, result });
