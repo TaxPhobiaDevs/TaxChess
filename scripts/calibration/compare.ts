@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StoredAnalysis } from '../../shared/analysis.ts';
-import { CLASS_ORDER, reviewGame, type MoveClass } from '../../src/chess/review.ts';
-import { baseline, fit, mean, type Sample } from './fit.ts';
+import { CLASS_ORDER, expectedPoints, reviewGame, type MoveClass } from '../../src/chess/review.ts';
+import { baseline, fit, mean, outcomeError, type Sample } from './fit.ts';
 
 type Side = 'white' | 'black';
 interface Game {
@@ -76,6 +76,9 @@ for (const [key, samples] of groups) {
   console.log(key, 'players MAE bias(predicted - actual) PearsonR within3% within5%');
   report(samples, true);
   report(samples, false);
+  const mse = samples.map(game => mean(game.positions.map(({ score, rating }) =>
+    (expectedPoints(score, rating) / 100 - game.outcome) ** 2)));
+  console.log('Outcome MSE baseline/current', mean(samples.map(outcomeError(1, 2800))), mean(mse));
   const moves = counts.get(key)!;
   console.log('TaxChess per 100 moves', CLASS_ORDER.map(kind =>
     kind + '=' + (100 * moves.filter(m => m === kind).length / moves.length).toFixed(2)).join(' '));

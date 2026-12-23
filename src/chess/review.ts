@@ -131,8 +131,7 @@ const DEFAULT_RATING = 1500;
 
 /**
  * Expected points for White, 0 to 100, for a player of `rating`: strong players turn an advantage into a win more often,
- * so their curve is steeper. At 1500 it is the Lichess curve; the slope doubles every 1000 points.
- * shortcut: Chess.com's own curve is not public, this is an approximation; refit it if real data shows up.
+ * so their curve is steeper. At 1500 it is the Lichess curve. The rating effect is fitted to final game scores.
  */
 export function expectedPoints(score: Score, rating: number | null = DEFAULT_RATING): number {
   if (score.mate !== undefined) return score.mate > 0 ? 100 : score.mate < 0 ? 0 : 50;
@@ -140,7 +139,7 @@ export function expectedPoints(score: Score, rating: number | null = DEFAULT_RAT
   if (Math.abs(cp) >= 10_000) return cp > 0 ? 100 : 0;
   const clamped = Math.max(-1000, Math.min(1000, cp));
   const elo = Math.max(400, Math.min(2800, rating ?? DEFAULT_RATING));
-  return 100 / (1 + Math.exp(-0.00368208 * 2 ** ((elo - 1500) / 1000) * clamped));
+  return 100 / (1 + Math.exp(-0.00368208 * 2 ** ((elo - 1500) / 4000) * clamped));
 }
 
 const category = (points: number) => (points >= WINNING ? 1 : points <= LOSING ? -1 : 0);
@@ -200,11 +199,11 @@ function mateLoss(before: Score, after: Score, side: Color): number {
 }
 
 // Fitted on Chess.com's own accuracies of public games, analysed here with Stockfish 19 Lite at depth 16.
-const ACCURACY_DECAY = 0.092;
-const ACCURACY_MEAN_SHARE = 0.8;
+const ACCURACY_DECAY = 0.06;
+const ACCURACY_MEAN_SHARE = 0.95;
 
 /** Accuracy of one move from the win probability it lost. */
-const moveAccuracy = (loss: number) => 100 * Math.exp(-ACCURACY_DECAY * loss);
+const moveAccuracy = (loss: number) => 100 * Math.exp(-ACCURACY_DECAY * loss ** 1.4);
 
 /**
  * Accuracy of each side over the game, from rating-free losses: mostly the plain mean, plus a share of the harmonic
@@ -314,7 +313,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     previous = move;
   });
 
-  // shortcut: Chess.com's CAPS2 is not public; this curve is fitted on ~300 of its games (error ~5 points), refit if the engine or depth defaults change.
+  // Chess.com's CAPS2 is private. Refit with scripts/calibration/compare.ts if the engine or depth changes.
   const accuracy = gameAccuracy(plainLosses, counted);
   const isSuspicious = (color: Color) => accuracy[color] >= SUSPICIOUS_ACCURACY && ownMoves[color] >= MIN_OWN_MOVES;
   return {

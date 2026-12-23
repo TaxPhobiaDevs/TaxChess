@@ -68,8 +68,9 @@ describe('review', () => {
     expect(expectedPoints({ cp: 300 }, null)).toBeCloseTo(winPercent({ cp: 300 }), 5);
   });
   it('judges the same drop harder for a strong player', () => {
-    // White throws away +3 with one move.
-    const drop = (rating: number) => reviewGame(['f2f3'], [result(300, 'e2e4'), result(0)], {}, { white: rating }).classes[0];
+    // At +2.3 the two ratings straddle the 20-point cutoff. Losing +3 crosses it for both.
+    const drop = (rating: number, cp = 230) => reviewGame(['f2f3'], [result(cp, 'e2e4'), result(0)], {}, { white: rating }).classes[0];
+    expect(drop(800, 300)).toBe('blunder');
     expect(drop(800)).toBe('mistake');
     expect(drop(2200)).toBe('blunder');
   });
