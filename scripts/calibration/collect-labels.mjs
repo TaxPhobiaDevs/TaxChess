@@ -937,10 +937,16 @@ function summarizeTopLevelKeys(json) {
 
 async function printDomDiagnostics(page) {
   const diag = await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('button, [role="tab"], a'))
-      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
-      .filter((text) => text && /review|moves|analysis|start|retry/i.test(text));
-    const uniqueButtons = Array.from(new Set(buttons)).slice(0, 15);
+    const isVisible = (el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+
+    const buttons = Array.from(document.querySelectorAll('button, [role="tab"]'))
+      .filter(isVisible)
+      .map((el) => (el.textContent || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const uniqueButtons = Array.from(new Set(buttons)).slice(0, 25);
 
     const counts = {
       '[data-ply]': document.querySelectorAll('[data-ply]').length,
@@ -948,23 +954,50 @@ async function printDomDiagnostics(page) {
       'wc-vertical-move-list': document.querySelectorAll('wc-vertical-move-list').length,
       '[class*="classification"]': document.querySelectorAll('[class*="classification"]').length,
       '[class*="move-list"]': document.querySelectorAll('[class*="move-list"]').length,
+      '[class*="annotation"]': document.querySelectorAll('[class*="annotation"]').length,
     };
 
-    const moveLike = Array.from(
-      document.querySelectorAll('[data-ply], [data-node], wc-vertical-move-list .node, [class*="move-node"]'),
-    )
-      .slice(0, 3)
-      .map((el) => el.outerHTML.replace(/\s+/g, ' ').slice(0, 300));
+    const midNodeSamples = ['0-10', '0-20', '0-30'].map((nodeId) => {
+      const el = document.querySelector(`div[data-node="${nodeId}"], [data-node="${nodeId}"]`);
+      if (!el) return { nodeId, html: null, parentHtml: null };
+      const parent = el.closest('.move-node, .main-line-row, .move-list-row') || el.parentElement;
+      return {
+        nodeId,
+        html: el.outerHTML.replace(/\s+/g, ' ').slice(0, 400),
+        parentHtml: parent ? parent.outerHTML.replace(/\s+/g, ' ').slice(0, 400) : null,
+      };
+    });
+
+    const moveListContainer = document.querySelector('wc-vertical-move-list, wc-simple-move-list, [class*="move-list"]');
+    const iconSamples = moveListContainer
+      ? Array.from(moveListContainer.querySelectorAll('img, svg, span[class*="icon"], [class*="annotation"]'))
+          .slice(0, 10)
+          .map((el) => el.outerHTML.replace(/\s+/g, ' ').slice(0, 250))
+      : [];
+
+    const accuracyRe = /precisione|brillante|ottima|migliore|imprecisione|errore|svista|libro|accuracy|brilliant|great|blunder/i;
+    const accuracySnippets = Array.from(document.querySelectorAll('div, span, p, button, td'))
+      .filter((el) => el.children.length <= 2 && isVisible(el))
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter((text) => text.length > 0 && text.length <= 120 && accuracyRe.test(text));
+    const uniqueAccuracySnippets = Array.from(new Set(accuracySnippets)).slice(0, 10);
 
     const shadowHosts = Array.from(document.querySelectorAll('*'))
       .filter((el) => el.tagName.includes('-') && el.shadowRoot)
       .map((el) => el.tagName.toLowerCase());
     const uniqueShadowHosts = Array.from(new Set(shadowHosts)).slice(0, 20);
 
-    return { buttons: uniqueButtons, counts, moveLike, shadowHosts: uniqueShadowHosts };
+    return {
+      buttons: uniqueButtons,
+      counts,
+      midNodeSamples,
+      iconSamples,
+      accuracySnippets: uniqueAccuracySnippets,
+      shadowHosts: uniqueShadowHosts,
+    };
   });
 
-  console.log('[DEBUG] Visible buttons/tabs (review|moves|analysis|start|retry):');
+  console.log('[DEBUG] Visible buttons/tabs (all languages, up to 25):');
   if (diag.buttons.length === 0) {
     console.log('  (none)');
   } else {
@@ -973,13 +1006,28 @@ async function printDomDiagnostics(page) {
     }
   }
   console.log('[DEBUG] DOM counts:', JSON.stringify(diag.counts));
-  if (diag.moveLike.length > 0) {
-    console.log('[DEBUG] First move-like nodes:');
-    for (const html of diag.moveLike) {
-      console.log(`  ${html}`);
+  console.log('[DEBUG] Mid-game node samples:');
+  for (const sample of diag.midNodeSamples) {
+    if (!sample.html) {
+      console.log(`  ${sample.nodeId}: (not found)`);
+      continue;
     }
+    console.log(`  ${sample.nodeId}: ${sample.html}`);
+    if (sample.parentHtml) {
+      console.log(`  ${sample.nodeId} parent: ${sample.parentHtml}`);
+    }
+  }
+  console.log(`[DEBUG] Move-list icons/svgs/annotations (${diag.iconSamples.length}):`);
+  for (const icon of diag.iconSamples) {
+    console.log(`  ${icon}`);
+  }
+  console.log('[DEBUG] Accuracy/classification text snippets:');
+  if (diag.accuracySnippets.length === 0) {
+    console.log('  (none)');
   } else {
-    console.log('[DEBUG] First move-like nodes: (none)');
+    for (const snippet of diag.accuracySnippets) {
+      console.log(`  - ${snippet}`);
+    }
   }
   console.log('[DEBUG] Custom elements with open shadowRoot:', diag.shadowHosts.length > 0 ? diag.shadowHosts.join(', ') : '(none)');
 }
@@ -988,15 +1036,24 @@ async function collectOneGame(page, game, labelsDir, profileDir, { debug = false
   const url = `https://www.chess.com/analysis/game/live/${game.id}?tab=review`;
   let captured = null;
   const debugJsonLogs = [];
+  const debugOtherLogs = [];
   const debugWsLogs = [];
   const wsKeywordRe = /classification|accuracy|caps|brilliant|blunder|positions/i;
   const secretFieldRe = /cookie|authorization|bearer|token|password|secret/i;
+  const serviceUrlRe = /chess\.com\/service\/|api\.chess\.com\/rpc\/|\/callback\//i;
 
   const onResponse = async (response) => {
     const responseUrl = response.url();
     const contentType = response.headers()['content-type'] || '';
     const isJson = contentType.includes('application/json');
     const isReviewUrl = isLikelyReviewResponseUrl(responseUrl);
+    if (debug && serviceUrlRe.test(responseUrl) && (!isJson || response.status() === 200)) {
+      debugOtherLogs.push({
+        status: response.status(),
+        contentType: contentType || '(none)',
+        url: sanitizeDebugUrl(responseUrl),
+      });
+    }
     if (!isJson) return;
     if (!isReviewUrl && !debug) return;
 
@@ -1110,6 +1167,13 @@ async function collectOneGame(page, game, labelsDir, profileDir, { debug = false
         }
         if (debugJsonLogs.length > 40) {
           console.log(`  ... and ${debugJsonLogs.length - 40} more`);
+        }
+        console.log(`[DEBUG] Service/RPC/callback responses (${debugOtherLogs.length}):`);
+        for (const entry of debugOtherLogs.slice(0, 40)) {
+          console.log(`  ${entry.status} [${entry.contentType}] ${entry.url}`);
+        }
+        if (debugOtherLogs.length > 40) {
+          console.log(`  ... and ${debugOtherLogs.length - 40} more`);
         }
         console.log(`[DEBUG] WebSocket matches (${debugWsLogs.length}):`);
         for (const entry of debugWsLogs) {
