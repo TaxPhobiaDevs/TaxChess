@@ -13,17 +13,23 @@
  *   --profile-dir <path>                      Default: <calFolder>/.browser-profile
  *   --delay-ms <n>                            Delay between games (default: 3000)
  *   --channel <name>                          Browser channel (msedge, chrome, chromium)
+ *   --browser <name>                          Browser: helium, chromium, msedge, chrome
+ *   --executable-path <path>                  Path to a browser executable
+ *   --cdp-url <url>                           Connect to an already-open browser via CDP
+ *   --login                                   Open chess.com/login and wait for Enter first
  *   --dry-run                                 Show plan without launching a browser
  */
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import readline from 'node:readline/promises';
 
 const requireFromHere = createRequire(import.meta.url);
 
 const VALID_GROUPS = new Set(['magnus', 'hikaru', 'control', 'elite', 'all']);
 const VALID_SPLITS = new Set(['train', 'test', 'all']);
+const VALID_BROWSERS = new Set(['helium', 'chromium', 'msedge', 'chrome']);
 
 const CLASSIFICATION_MAP = new Map([
   ['brilliant', 'brilliant'],
@@ -70,6 +76,10 @@ function parseArgs(argv) {
   let profileDir = null;
   let delayMs = 3000;
   let channel = null;
+  let browser = null;
+  let executablePath = null;
+  let cdpUrl = null;
+  let loginFirst = false;
   let dryRun = false;
 
   for (let i = 0; i < args.length; i += 1) {
@@ -78,6 +88,8 @@ function parseArgs(argv) {
       dryRun = true;
     } else if (arg === '--only-analysed') {
       onlyAnalysed = true;
+    } else if (arg === '--login') {
+      loginFirst = true;
     } else if (arg === '--group') {
       group = args[++i];
     } else if (arg === '--split') {
@@ -90,6 +102,12 @@ function parseArgs(argv) {
       delayMs = Number(args[++i]);
     } else if (arg === '--channel') {
       channel = args[++i];
+    } else if (arg === '--browser') {
+      browser = args[++i];
+    } else if (arg === '--executable-path') {
+      executablePath = args[++i];
+    } else if (arg === '--cdp-url') {
+      cdpUrl = args[++i];
     } else if (arg === '--help' || arg === '-h') {
       printUsage();
       process.exit(0);
@@ -109,6 +127,9 @@ function parseArgs(argv) {
   if (!VALID_SPLITS.has(split)) {
     throw new Error(`Invalid --split "${split}". Expected: train, test, all.`);
   }
+  if (browser !== null && !VALID_BROWSERS.has(browser)) {
+    throw new Error(`Invalid --browser "${browser}". Expected: helium, chromium, msedge, chrome.`);
+  }
   if (limit !== null && (!Number.isInteger(limit) || limit < 1)) {
     throw new Error(`Invalid --limit "${limit}". Expected a positive integer.`);
   }
@@ -126,6 +147,10 @@ function parseArgs(argv) {
     profileDir: profileDir ? path.resolve(profileDir) : path.join(resolvedCal, '.browser-profile'),
     delayMs,
     channel,
+    browser,
+    executablePath: executablePath ? path.resolve(executablePath) : null,
+    cdpUrl,
+    loginFirst,
     dryRun,
   };
 }
@@ -144,6 +169,10 @@ function printUsage() {
       '  --profile-dir <path>                      Default: <calFolder>/.browser-profile',
       '  --delay-ms <n>                            Delay between games (default: 3000)',
       '  --channel <name>                          Browser channel (msedge, chrome, chromium)',
+      '  --browser <name>                          Browser: helium, chromium, msedge, chrome',
+      '  --executable-path <path>                  Path to a browser executable',
+      '  --cdp-url <url>                           Connect to an already-open browser via CDP',
+      '  --login                                   Open chess.com/login and wait for Enter first',
       '  --dry-run                                 Print pending games without launching browser',
     ].join('\n'),
   );
@@ -275,20 +304,103 @@ async function loadPlaywright() {
   );
 }
 
-async function launchBrowser(chromium, profileDir, requestedChannel) {
-  fs.mkdirSync(profileDir, { recursive: true });
+function detectHeliumExecutable() {
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) return null;
+  const candidate = path.join(localAppData, 'imput', 'Helium', 'Application', 'chrome.exe');
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+async function waitForUserAction(promptText) {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await rl.question(promptText);
+    const trimmed = answer.trim().toLowerCase();
+    return trimmed === 'q' || trimmed === 'quit' ? 'quit' : 'retry';
+  } finally {
+    rl.close();
+  }
+}
+
+async function launchBrowser(chromium, opts) {
+  if (opts.cdpUrl) {
+    const browser = await chromium.connectOverCDP(opts.cdpUrl);
+    const context = browser.contexts()[0] ?? (await browser.newContext());
+    const page = await context.newPage();
+    return {
+      context,
+      page,
+      label: `CDP (${opts.cdpUrl})`,
+      isCdp: true,
+      close: async () => {
+        if (!page.isClosed()) {
+          await page.close().catch(() => {});
+        }
+      },
+    };
+  }
+
+  fs.mkdirSync(opts.profileDir, { recursive: true });
   const baseOptions = {
     headless: false,
     viewport: { width: 1366, height: 900 },
   };
-  const candidates = requestedChannel ? [requestedChannel] : [null, 'msedge', 'chrome'];
-  let lastError = null;
 
-  for (const candidate of candidates) {
+  const attempts = [];
+  if (opts.executablePath) {
+    attempts.push({
+      label: `executable (${opts.executablePath})`,
+      options: { ...baseOptions, executablePath: opts.executablePath },
+    });
+  } else if (opts.channel) {
+    attempts.push({
+      label: opts.channel,
+      options: { ...baseOptions, channel: opts.channel },
+    });
+  } else if (opts.browser === 'helium') {
+    const heliumPath = detectHeliumExecutable();
+    if (!heliumPath) {
+      throw new Error(
+        'Helium Browser was not found at %LOCALAPPDATA%\\imput\\Helium\\Application\\chrome.exe. Pass --executable-path or --cdp-url.',
+      );
+    }
+    attempts.push({
+      label: `helium (${heliumPath})`,
+      options: { ...baseOptions, executablePath: heliumPath },
+    });
+  } else if (opts.browser === 'chromium') {
+    attempts.push({ label: 'chromium', options: baseOptions });
+  } else if (opts.browser === 'msedge' || opts.browser === 'chrome') {
+    attempts.push({ label: opts.browser, options: { ...baseOptions, channel: opts.browser } });
+  } else {
+    const heliumPath = detectHeliumExecutable();
+    if (heliumPath) {
+      attempts.push({
+        label: `helium (${heliumPath})`,
+        options: { ...baseOptions, executablePath: heliumPath },
+      });
+    }
+    attempts.push(
+      { label: 'chromium', options: baseOptions },
+      { label: 'msedge', options: { ...baseOptions, channel: 'msedge' } },
+      { label: 'chrome', options: { ...baseOptions, channel: 'chrome' } },
+    );
+  }
+
+  let lastError = null;
+  for (const attempt of attempts) {
     try {
-      const options = candidate ? { ...baseOptions, channel: candidate } : baseOptions;
-      const context = await chromium.launchPersistentContext(profileDir, options);
-      return { context, channel: candidate ?? 'chromium' };
+      const context = await chromium.launchPersistentContext(opts.profileDir, attempt.options);
+      const page = context.pages()[0] ?? (await context.newPage());
+      return {
+        context,
+        page,
+        label: attempt.label,
+        isCdp: false,
+        close: async () => {
+          await context.close();
+        },
+      };
     } catch (err) {
       lastError = err;
     }
@@ -832,9 +944,13 @@ async function main() {
   }
 
   const { chromium, source } = await loadPlaywright();
-  console.log(`Loaded ${source}. Launching visible persistent browser...`);
-  const { context, channel } = await launchBrowser(chromium, opts.profileDir, opts.channel);
-  console.log(`Browser channel: ${channel}`);
+  console.log(
+    opts.cdpUrl
+      ? `Loaded ${source}. Connecting to browser via CDP...`
+      : `Loaded ${source}. Launching visible persistent browser...`,
+  );
+  const session = await launchBrowser(chromium, opts);
+  console.log(`Browser: ${session.label}`);
 
   let stopRequested = false;
   const onSignal = () => {
@@ -849,29 +965,70 @@ async function main() {
   let exitCode = 0;
 
   try {
-    const page = context.pages()[0] ?? (await context.newPage());
+    const { page } = session;
+
+    if (opts.loginFirst) {
+      console.log('Opening https://www.chess.com/login ...');
+      await page.goto('https://www.chess.com/login', { waitUntil: 'domcontentloaded', timeout: 45_000 });
+      if (!process.stdin.isTTY) {
+        console.error('[PAUSED] --login requires an interactive terminal to wait for Enter.');
+        exitCode = 2;
+        return;
+      }
+      const action = await waitForUserAction(
+        'Sign in to Chess.com in the open browser window, then press ENTER to start collecting (or type q + ENTER to stop): ',
+      );
+      if (action === 'quit' || stopRequested) {
+        console.log('Stopped before collecting any games.');
+        return;
+      }
+    }
+
     for (let i = 0; i < pending.length; i += 1) {
       if (stopRequested) break;
       const game = pending[i];
       console.log(`[${i + 1}/${pending.length}] Game ${game.id} (${game.group}/${game.split}, ${game.uci.length} plies)...`);
 
-      try {
-        const result = await collectOneGame(page, game, labelsDir, opts.profileDir);
-        if (result.status === 'blocked') {
-          exitCode = 2;
-          break;
-        }
-        if (result.status === 'saved') {
-          saved += 1;
-          const partialNote = result.partial ? ' [partial]' : '';
-          console.log(`  Saved ${result.count}/${result.expected} moves${partialNote}.`);
-        } else {
+      let retryGame = true;
+      while (retryGame && !stopRequested) {
+        retryGame = false;
+        try {
+          const result = await collectOneGame(page, game, labelsDir, opts.profileDir);
+          if (result.status === 'blocked') {
+            const canPause =
+              process.stdin.isTTY &&
+              (result.blocker.kind === 'login' ||
+                result.blocker.kind === 'challenge' ||
+                result.blocker.kind === 'captcha');
+
+            if (canPause) {
+              const action = await waitForUserAction(
+                'Complete the step in the open browser window, then press ENTER to retry this game (or type q + ENTER to stop): ',
+              );
+              if (action === 'quit' || stopRequested) {
+                stopRequested = true;
+                break;
+              }
+              retryGame = true;
+              continue;
+            }
+
+            exitCode = 2;
+            stopRequested = true;
+            break;
+          }
+          if (result.status === 'saved') {
+            saved += 1;
+            const partialNote = result.partial ? ' [partial]' : '';
+            console.log(`  Saved ${result.count}/${result.expected} moves${partialNote}.`);
+          } else {
+            missing += 1;
+            console.log('  Could not extract move classifications (skipped).');
+          }
+        } catch (err) {
           missing += 1;
-          console.log('  Could not extract move classifications (skipped).');
+          console.error(`  Error on game ${game.id}: ${err.message}`);
         }
-      } catch (err) {
-        missing += 1;
-        console.error(`  Error on game ${game.id}: ${err.message}`);
       }
 
       if (i + 1 < pending.length && !stopRequested && opts.delayMs > 0) {
@@ -881,7 +1038,7 @@ async function main() {
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
-    await context.close();
+    await session.close();
   }
 
   console.log(`Done. Saved: ${saved}, skipped: ${missing}.`);
