@@ -17,7 +17,10 @@
  */
 
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+
+const requireFromHere = createRequire(import.meta.url);
 
 const VALID_GROUPS = new Set(['magnus', 'hikaru', 'control', 'elite', 'all']);
 const VALID_SPLITS = new Set(['train', 'test', 'all']);
@@ -168,9 +171,15 @@ function normalizeClassification(raw) {
     return { classification: CLASSIFICATION_MAP.get(key), rawClassification: text };
   }
 
-  for (const [alias, mapped] of CLASSIFICATION_MAP.entries()) {
-    if (key.includes(alias)) {
-      return { classification: mapped, rawClassification: text };
+  // Match aliases on token boundaries, longest first, so utility classes like
+  // "sr-only" or "icon-only" never trigger a match.
+  const aliases = Array.from(CLASSIFICATION_MAP.keys())
+    .filter((alias) => alias !== 'only')
+    .sort((a, b) => b.length - a.length);
+  for (const alias of aliases) {
+    const boundaryRe = new RegExp(`(?:^|_)${alias}(?:_|$)`);
+    if (boundaryRe.test(key)) {
+      return { classification: CLASSIFICATION_MAP.get(alias), rawClassification: text };
     }
   }
 
@@ -221,14 +230,46 @@ function sleep(ms) {
 }
 
 async function loadPlaywright() {
-  for (const pkg of ['playwright', 'playwright-core']) {
+  const candidates = ['playwright', 'playwright-core'];
+  const nodePathEntries = (process.env.NODE_PATH ?? '')
+    .split(path.delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  for (const dir of nodePathEntries) {
+    candidates.push(path.join(dir, 'playwright'), path.join(dir, 'playwright-core'));
+  }
+
+  const execNodeModules = path.join(path.dirname(process.execPath), 'node_modules');
+  candidates.push(
+    path.join(execNodeModules, 'playwright'),
+    path.join(execNodeModules, 'playwright-core'),
+    path.join(execNodeModules, '@playwright', 'cli', 'node_modules', 'playwright-core'),
+  );
+
+  if (process.env.APPDATA) {
+    candidates.push(
+      path.join(process.env.APPDATA, 'npm', 'node_modules', 'playwright'),
+      path.join(process.env.APPDATA, 'npm', 'node_modules', 'playwright-core'),
+      path.join(process.env.APPDATA, 'npm', 'node_modules', '@playwright', 'cli', 'node_modules', 'playwright-core'),
+    );
+  }
+
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
     try {
-      const mod = await import(pkg);
-      return { chromium: mod.chromium ?? mod.default?.chromium, source: pkg };
+      const mod = requireFromHere(candidate);
+      const chromium = mod?.chromium ?? mod?.default?.chromium;
+      if (chromium) {
+        return { chromium, source: candidate };
+      }
     } catch {
-      // Try next package name.
+      // Try next candidate path.
     }
   }
+
   throw new Error(
     'Playwright is not installed. Install playwright or playwright-core (e.g. npm i -D playwright-core) or run with NODE_PATH pointing to an existing installation.',
   );
@@ -266,6 +307,7 @@ function extractMovesFromJsonPayload(payload) {
   const accuracy = extractAccuracyFromObject(payload);
   const visited = new Set();
   const queue = [payload];
+  let bestMoves = null;
 
   while (queue.length > 0) {
     const current = queue.shift();
@@ -274,8 +316,8 @@ function extractMovesFromJsonPayload(payload) {
 
     if (Array.isArray(current) && current.length >= 2) {
       const parsed = tryParseMoveArray(current);
-      if (parsed && parsed.length >= 2) {
-        return { moves: parsed, accuracy };
+      if (parsed && parsed.length >= 2 && (!bestMoves || parsed.length > bestMoves.length)) {
+        bestMoves = parsed;
       }
     }
 
@@ -288,7 +330,7 @@ function extractMovesFromJsonPayload(payload) {
     }
   }
 
-  return null;
+  return bestMoves ? { moves: bestMoves, accuracy } : null;
 }
 
 function extractAccuracyFromObject(payload) {
@@ -321,8 +363,28 @@ function toFiniteNumber(value) {
   return null;
 }
 
+function resolvePlies(items) {
+  const rawPlies = items.map((item) => {
+    const candidate = item.ply ?? item.halfMove;
+    return Number.isInteger(candidate) && candidate >= 0 ? candidate : null;
+  });
+
+  if (rawPlies.every((v) => v !== null)) {
+    const minPly = Math.min(...rawPlies);
+    const offset = minPly === 0 ? 1 : 0;
+    const normalized = rawPlies.map((v) => v + offset);
+    const unique = new Set(normalized);
+    if (unique.size === items.length && normalized.every((v) => v >= 1)) {
+      return normalized;
+    }
+  }
+
+  return items.map((_, i) => i + 1);
+}
+
 function tryParseMoveArray(items) {
   let classifiedCount = 0;
+  const plies = resolvePlies(items);
   const moves = [];
 
   for (let i = 0; i < items.length; i += 1) {
@@ -355,8 +417,7 @@ function tryParseMoveArray(items) {
     const normalized = normalizeClassification(rawClass);
     if (rawClass !== null) classifiedCount += 1;
 
-    const plyRaw = item.ply ?? item.halfMove ?? item.moveNumber;
-    const ply = Number.isInteger(plyRaw) && plyRaw >= 1 ? plyRaw : i + 1;
+    const ply = plies[i];
     const colorRaw = String(item.color ?? item.side ?? '').toLowerCase();
     const color = colorRaw === 'white' || colorRaw === 'w'
       ? 'white'
@@ -389,7 +450,7 @@ function tryParseMoveArray(items) {
   return moves;
 }
 
-async function detectBlocker(page) {
+async function detectBlocker(page, { includePaywall = false } = {}) {
   const url = page.url();
   if (/\/login\b|\/signin\b|accounts\.google\.com/i.test(url)) {
     return {
@@ -401,6 +462,14 @@ async function detectBlocker(page) {
   const info = await page.evaluate(() => {
     const title = (document.title || '').toLowerCase();
     const bodyText = (document.body?.innerText || '').toLowerCase().slice(0, 6000);
+    const modalText = Array.from(
+      document.querySelectorAll(
+        '[role="dialog"], [class*="modal"], [class*="overlay"], [class*="paywall"], [class*="limit-popup"], [class*="upgrade-dialog"]',
+      ),
+    )
+      .map((el) => (el.textContent || '').toLowerCase())
+      .join('\n')
+      .slice(0, 6000);
     const hasChallengeFrame = Boolean(
       document.querySelector(
         'iframe[src*="challenges.cloudflare.com"], iframe[src*="hcaptcha.com"], iframe[src*="recaptcha"], .cf-turnstile, #cf-challenge-running',
@@ -409,7 +478,7 @@ async function detectBlocker(page) {
     const hasLoginForm = Boolean(
       document.querySelector('form[action*="login"], input[name="_password"], input[type="password"]'),
     );
-    return { title, bodyText, hasChallengeFrame, hasLoginForm };
+    return { title, bodyText, modalText, hasChallengeFrame, hasLoginForm };
   });
 
   if (
@@ -431,22 +500,24 @@ async function detectBlocker(page) {
     };
   }
 
-  const paywallPatterns = [
-    "you've reached your daily limit",
-    'reached your daily game review',
-    'daily game review limit',
-    'free game review used',
-    'upgrade for unlimited game reviews',
-    'get unlimited game reviews',
-    'try diamond',
-    'upgrade to diamond',
-  ];
-  for (const pattern of paywallPatterns) {
-    if (info.bodyText.includes(pattern)) {
-      return {
-        kind: 'paywall',
-        reason: `Daily Game Review limit or paywall detected ("${pattern}").`,
-      };
+  if (includePaywall) {
+    const paywallPatterns = [
+      "you've reached your daily limit",
+      'reached your daily game review',
+      'daily game review limit',
+      'free game review used',
+      'upgrade for unlimited game reviews',
+      'get unlimited game reviews',
+      'unlock unlimited game reviews',
+      'unlock game review',
+    ];
+    for (const pattern of paywallPatterns) {
+      if (info.modalText.includes(pattern) || info.bodyText.includes(pattern)) {
+        return {
+          kind: 'paywall',
+          reason: `Daily Game Review limit or paywall detected ("${pattern}").`,
+        };
+      }
     }
   }
 
@@ -461,28 +532,50 @@ async function extractFromDom(page) {
 
     const moves = [];
     for (const el of nodes) {
-      const plyAttr = el.getAttribute('data-ply') ?? el.getAttribute('data-node');
-      const ply = plyAttr ? Number.parseInt(plyAttr, 10) : moves.length + 1;
-      if (!Number.isFinite(ply) || ply < 1) continue;
+      const dataPly = el.getAttribute('data-ply');
+      const dataNode = el.getAttribute('data-node');
+      let ply = null;
+
+      if (dataPly !== null && dataPly !== '') {
+        const parsed = Number.parseInt(dataPly, 10);
+        if (!Number.isFinite(parsed) || parsed < 1) continue;
+        ply = parsed;
+      } else if (dataNode !== null && dataNode !== '') {
+        const nodeMatch = dataNode.match(/^(\d+)-(\d+)$/);
+        if (nodeMatch) {
+          const variation = Number.parseInt(nodeMatch[1], 10);
+          const nodePly = Number.parseInt(nodeMatch[2], 10);
+          if (variation !== 0 || nodePly < 1) continue;
+          ply = nodePly;
+        } else {
+          const parsed = Number.parseInt(dataNode, 10);
+          if (!Number.isFinite(parsed) || parsed < 1) continue;
+          ply = parsed;
+        }
+      } else {
+        ply = moves.length + 1;
+      }
 
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       const sanMatch = text.match(/([O0]-[O0](?:-[O0])?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)/);
       const san = sanMatch ? sanMatch[1] : text;
       if (!san) continue;
 
-      const classHints = [];
       const iconEl = el.querySelector(
         '[class*="classification"], [data-classification], [data-glyph], [aria-label], [title]',
       );
-      if (iconEl) {
-        classHints.push(
-          iconEl.getAttribute('data-classification'),
-          iconEl.getAttribute('aria-label'),
-          iconEl.getAttribute('title'),
-          iconEl.getAttribute('class'),
-        );
-      }
-      classHints.push(el.getAttribute('data-classification'), el.getAttribute('aria-label'), el.getAttribute('class'));
+      const semanticHints = [
+        iconEl?.getAttribute('data-classification'),
+        iconEl?.getAttribute('aria-label'),
+        iconEl?.getAttribute('title'),
+        el.getAttribute('data-classification'),
+        el.getAttribute('aria-label'),
+        el.getAttribute('title'),
+      ].filter(Boolean);
+      const classHints = [
+        iconEl?.getAttribute('class'),
+        el.getAttribute('class'),
+      ].filter(Boolean);
 
       const evalEl = el.querySelector('[class*="eval"], [class*="score"]');
       const evalText = evalEl ? (evalEl.textContent || '').trim() : null;
@@ -490,7 +583,8 @@ async function extractFromDom(page) {
       moves.push({
         ply,
         san,
-        classHints: classHints.filter(Boolean).join(' '),
+        semanticHints,
+        classHints,
         evalText,
       });
     }
@@ -516,7 +610,26 @@ async function extractFromDom(page) {
   const ordered = Array.from(deduped.values()).sort((a, b) => a.ply - b.ply);
   let recognizedCount = 0;
   const moves = ordered.map((item) => {
-    const normalized = normalizeClassification(item.classHints);
+    let normalized = { classification: 'unknown', rawClassification: '' };
+    for (const hint of item.semanticHints) {
+      const candidate = normalizeClassification(hint);
+      if (candidate.classification !== 'unknown') {
+        normalized = candidate;
+        break;
+      }
+      if (!normalized.rawClassification && candidate.rawClassification) {
+        normalized = candidate;
+      }
+    }
+    if (normalized.classification === 'unknown') {
+      for (const hint of item.classHints) {
+        const candidate = normalizeClassification(hint);
+        if (candidate.classification !== 'unknown') {
+          normalized = candidate;
+          break;
+        }
+      }
+    }
     if (normalized.classification !== 'unknown') recognizedCount += 1;
     const record = {
       ply: item.ply,
@@ -581,7 +694,6 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
   let captured = null;
 
   const onResponse = async (response) => {
-    if (captured) return;
     const responseUrl = response.url();
     if (!isLikelyReviewResponseUrl(responseUrl)) return;
     const contentType = response.headers()['content-type'] || '';
@@ -589,7 +701,7 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
     try {
       const json = await response.json();
       const extracted = extractMovesFromJsonPayload(json);
-      if (extracted && extracted.moves.length > 0) {
+      if (extracted && extracted.moves.length > 0 && (!captured || extracted.moves.length > captured.moves.length)) {
         captured = extracted;
       }
     } catch {
@@ -605,7 +717,7 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
     let extraction = null;
 
     while (Date.now() < deadline) {
-      const blocker = await detectBlocker(page);
+      const blocker = await detectBlocker(page, { includePaywall: false });
       if (blocker) {
         console.error(buildBlockerInstructions(blocker, profileDir));
         return { status: 'blocked', blocker };
@@ -628,7 +740,7 @@ async function collectOneGame(page, game, labelsDir, profileDir) {
     }
 
     if (!extraction) {
-      const blocker = await detectBlocker(page);
+      const blocker = await detectBlocker(page, { includePaywall: true });
       if (blocker) {
         console.error(buildBlockerInstructions(blocker, profileDir));
         return { status: 'blocked', blocker };
