@@ -416,16 +416,67 @@ async function launchBrowser(chromium, opts) {
 }
 
 function isLikelyReviewResponseUrl(url) {
-  return /\/(review|analysis|caps|move[-_]?analysis|game[-_]?review|callback\/live\/game)/i.test(url);
+  return /\/(callback\/analysis\/game|review|analysis|caps|move[-_]?analysis|game[-_]?review|callback\/live\/game)/i.test(url);
+}
+
+function summarizeDebugArrayItems(obj) {
+  const results = [];
+  const visited = new Set();
+  const queue = [{ path: 'data', value: obj }];
+
+  while (queue.length > 0 && results.length < 5) {
+    const { path: curPath, value } = queue.shift();
+    if (!value || typeof value !== 'object' || visited.has(value)) continue;
+    visited.add(value);
+
+    if (Array.isArray(value) && value.length > 0) {
+      const sample = value.slice(0, 2).map((item) => {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          return Object.keys(item).slice(0, 20).join(', ');
+        }
+        return typeof item;
+      });
+      results.push(`${curPath}[len=${value.length}]: [${sample.map((s) => `{${s}}`).join('; ')}]`);
+      continue;
+    }
+
+    if (!Array.isArray(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        if (child && typeof child === 'object') {
+          queue.push({ path: `${curPath}.${key}`, value: child });
+        }
+      }
+    }
+  }
+
+  return results;
 }
 
 function extractMovesFromJsonPayload(payload) {
   if (!payload || typeof payload !== 'object') return null;
 
   const accuracy = extractAccuracyFromObject(payload);
+  let bestMoves = null;
+
+  const explicitArrays = [
+    payload.data?.analysis?.positions,
+    payload.data?.positions,
+    payload.data?.moves,
+    payload.selfAnalysis?.analysis?.positions,
+    payload.selfAnalysis?.positions,
+    payload.positions,
+    payload.moves,
+  ];
+  for (const candidate of explicitArrays) {
+    if (!Array.isArray(candidate) || candidate.length < 2) continue;
+    const parsed = tryParseMoveArray(candidate);
+    if (parsed && parsed.length >= 2 && (!bestMoves || parsed.length > bestMoves.length)) {
+      bestMoves = parsed;
+    }
+  }
+
   const visited = new Set();
   const queue = [payload];
-  let bestMoves = null;
 
   while (queue.length > 0) {
     const current = queue.shift();
@@ -500,35 +551,69 @@ function resolvePlies(items) {
   return items.map((_, i) => i + 1);
 }
 
+function readRawClassification(item) {
+  const played = item.playedMove && typeof item.playedMove === 'object' ? item.playedMove : null;
+  return (
+    item.classificationName ??
+    item.classification ??
+    item.moveClass ??
+    item.moveClassification ??
+    played?.classificationName ??
+    played?.classification ??
+    played?.moveClassification ??
+    item.classifier ??
+    item.reviewClass ??
+    item.bestMoveClass ??
+    item.annotation ??
+    item.tag ??
+    item.symbol ??
+    null
+  );
+}
+
+function readMoveSan(item) {
+  const played = item.playedMove && typeof item.playedMove === 'object' ? item.playedMove : null;
+  const candidates = [
+    item.san,
+    item.move,
+    item.moveSan,
+    item.notation,
+    played?.san,
+    played?.move,
+    item.lan,
+    item.uci,
+    played?.lan,
+    played?.uci,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return null;
+}
+
 function tryParseMoveArray(items) {
+  let effectiveItems = items;
+  if (items.length >= 2 && items[0] && typeof items[0] === 'object' && !Array.isArray(items[0])) {
+    const first = items[0];
+    const hasMove = readMoveSan(first) !== null || (first.playedMove && typeof first.playedMove === 'object');
+    const hasClass = readRawClassification(first) !== null;
+    if (!hasMove && !hasClass) {
+      effectiveItems = items.slice(1);
+    }
+  }
+
+  if (effectiveItems.length < 2) return null;
+
   let classifiedCount = 0;
-  const plies = resolvePlies(items);
+  const plies = resolvePlies(effectiveItems);
   const moves = [];
 
-  for (let i = 0; i < items.length; i += 1) {
-    const item = items[i];
+  for (let i = 0; i < effectiveItems.length; i += 1) {
+    const item = effectiveItems[i];
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
 
-    const rawClass =
-      item.classificationName ??
-      item.classification ??
-      item.moveClass ??
-      item.moveClassification ??
-      item.classifier ??
-      item.reviewClass ??
-      item.bestMoveClass ??
-      null;
-
-    const san =
-      typeof item.san === 'string'
-        ? item.san
-        : typeof item.move === 'string'
-          ? item.move
-          : typeof item.moveSan === 'string'
-            ? item.moveSan
-            : typeof item.notation === 'string'
-              ? item.notation
-              : null;
+    const rawClass = readRawClassification(item);
+    const san = readMoveSan(item);
 
     if (rawClass === null && san === null) return null;
 
@@ -536,7 +621,7 @@ function tryParseMoveArray(items) {
     if (rawClass !== null) classifiedCount += 1;
 
     const ply = plies[i];
-    const colorRaw = String(item.color ?? item.side ?? '').toLowerCase();
+    const colorRaw = String(item.color ?? item.side ?? item.playedMove?.color ?? '').toLowerCase();
     const color = colorRaw === 'white' || colorRaw === 'w'
       ? 'white'
       : colorRaw === 'black' || colorRaw === 'b'
@@ -545,9 +630,16 @@ function tryParseMoveArray(items) {
           ? 'white'
           : 'black';
 
-    const evalValue = formatEval(
-      item.eval ?? item.evaluation ?? item.score ?? item.bestEval ?? item.cp ?? null,
-    );
+    const rawEval =
+      item.eval ??
+      item.evaluation ??
+      item.score ??
+      item.bestEval ??
+      item.playedMove?.eval ??
+      item.playedMove?.score ??
+      (item.mate !== undefined && item.mate !== null ? { mate: item.mate } : null) ??
+      (item.cp !== undefined && item.cp !== null ? { cp: item.cp } : null);
+    const evalValue = formatEval(rawEval);
 
     const record = {
       ply,
@@ -649,10 +741,12 @@ async function extractFromDom(page) {
     );
 
     const moves = [];
+    let hasZeroBasedNode = false;
     for (const el of nodes) {
       const dataPly = el.getAttribute('data-ply');
       const dataNode = el.getAttribute('data-node');
       let ply = null;
+      let fromDataNode = false;
 
       if (dataPly !== null && dataPly !== '') {
         const parsed = Number.parseInt(dataPly, 10);
@@ -663,12 +757,16 @@ async function extractFromDom(page) {
         if (nodeMatch) {
           const variation = Number.parseInt(nodeMatch[1], 10);
           const nodePly = Number.parseInt(nodeMatch[2], 10);
-          if (variation !== 0 || nodePly < 1) continue;
+          if (variation !== 0 || nodePly < 0) continue;
           ply = nodePly;
+          fromDataNode = true;
+          if (nodePly === 0) hasZeroBasedNode = true;
         } else {
           const parsed = Number.parseInt(dataNode, 10);
-          if (!Number.isFinite(parsed) || parsed < 1) continue;
+          if (!Number.isFinite(parsed) || parsed < 0) continue;
           ply = parsed;
+          fromDataNode = true;
+          if (parsed === 0) hasZeroBasedNode = true;
         }
       } else {
         ply = moves.length + 1;
@@ -700,11 +798,19 @@ async function extractFromDom(page) {
 
       moves.push({
         ply,
+        fromDataNode,
         san,
         semanticHints,
         classHints,
         evalText,
       });
+    }
+
+    // Chess.com renders mainline data-node as 0-0 (ply 1), 0-1 (ply 2), etc.
+    if (hasZeroBasedNode) {
+      for (const item of moves) {
+        if (item.fromDataNode) item.ply += 1;
+      }
     }
 
     const accuracyValues = Array.from(
@@ -902,6 +1008,22 @@ async function collectOneGame(page, game, labelsDir, profileDir, { debug = false
           url: sanitizeDebugUrl(responseUrl),
           keys: summarizeTopLevelKeys(json),
         });
+        if (/\/callback\/analysis\/game\//i.test(responseUrl) && json && typeof json === 'object') {
+          const debugPath = path.join(path.dirname(labelsDir), `debug-callback-${game.id}.json`);
+          try {
+            writeJsonAtomic(debugPath, {
+              data: json.data ?? null,
+              selfAnalysis: json.selfAnalysis ?? null,
+            });
+            console.log(`[DEBUG] Saved callback payload to ${debugPath}`);
+          } catch (err) {
+            console.log(`[DEBUG] Failed to save callback payload: ${err.message}`);
+          }
+          console.log(`[DEBUG] callback data keys: ${summarizeTopLevelKeys(json.data)}`);
+          for (const line of summarizeDebugArrayItems(json.data)) {
+            console.log(`[DEBUG]   ${line}`);
+          }
+        }
       }
       if (!isReviewUrl) return;
       const extracted = extractMovesFromJsonPayload(json);
