@@ -1,0 +1,784 @@
+#!/usr/bin/env node
+/**
+ * Collect Chess.com Game Review per-move classifications for calibration games.
+ *
+ * Usage:
+ *   node scripts/calibration/collect-labels.mjs <calFolder> [options]
+ *
+ * Options:
+ *   --group magnus|hikaru|control|elite|all   Default: elite (magnus + hikaru)
+ *   --split train|test|all                    Default: all
+ *   --limit <n>                               Max games to collect in this run
+ *   --only-analysed                           Only games with analyses/<id>.json
+ *   --profile-dir <path>                      Default: <calFolder>/.browser-profile
+ *   --delay-ms <n>                            Delay between games (default: 3000)
+ *   --channel <name>                          Browser channel (msedge, chrome, chromium)
+ *   --dry-run                                 Show plan without launching a browser
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const VALID_GROUPS = new Set(['magnus', 'hikaru', 'control', 'elite', 'all']);
+const VALID_SPLITS = new Set(['train', 'test', 'all']);
+
+const CLASSIFICATION_MAP = new Map([
+  ['brilliant', 'brilliant'],
+  ['brilliancy', 'brilliant'],
+  ['great', 'great'],
+  ['great_find', 'great'],
+  ['greatfind', 'great'],
+  ['great_move', 'great'],
+  ['greatmove', 'great'],
+  ['tricky', 'tricky'],
+  ['interesting', 'tricky'],
+  ['book', 'book'],
+  ['theory', 'book'],
+  ['opening', 'book'],
+  ['forced', 'forced'],
+  ['only', 'forced'],
+  ['only_move', 'forced'],
+  ['onlymove', 'forced'],
+  ['best', 'best'],
+  ['best_move', 'best'],
+  ['bestmove', 'best'],
+  ['excellent', 'excellent'],
+  ['very_good', 'excellent'],
+  ['good', 'good'],
+  ['solid', 'good'],
+  ['inaccuracy', 'inaccuracy'],
+  ['dubious', 'inaccuracy'],
+  ['mistake', 'mistake'],
+  ['miss', 'miss'],
+  ['missed', 'miss'],
+  ['missed_win', 'miss'],
+  ['missedwin', 'miss'],
+  ['missed_opportunity', 'miss'],
+  ['blunder', 'blunder'],
+]);
+
+function parseArgs(argv) {
+  const args = argv.slice(2);
+  let calFolder = null;
+  let group = 'elite';
+  let split = 'all';
+  let limit = null;
+  let onlyAnalysed = false;
+  let profileDir = null;
+  let delayMs = 3000;
+  let channel = null;
+  let dryRun = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--dry-run') {
+      dryRun = true;
+    } else if (arg === '--only-analysed') {
+      onlyAnalysed = true;
+    } else if (arg === '--group') {
+      group = args[++i];
+    } else if (arg === '--split') {
+      split = args[++i];
+    } else if (arg === '--limit') {
+      limit = Number(args[++i]);
+    } else if (arg === '--profile-dir') {
+      profileDir = args[++i];
+    } else if (arg === '--delay-ms') {
+      delayMs = Number(args[++i]);
+    } else if (arg === '--channel') {
+      channel = args[++i];
+    } else if (arg === '--help' || arg === '-h') {
+      printUsage();
+      process.exit(0);
+    } else if (!arg.startsWith('--') && !calFolder) {
+      calFolder = arg;
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+
+  if (!calFolder) {
+    throw new Error('Missing required <calFolder> argument.');
+  }
+  if (!VALID_GROUPS.has(group)) {
+    throw new Error(`Invalid --group "${group}". Expected: magnus, hikaru, control, elite, all.`);
+  }
+  if (!VALID_SPLITS.has(split)) {
+    throw new Error(`Invalid --split "${split}". Expected: train, test, all.`);
+  }
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1)) {
+    throw new Error(`Invalid --limit "${limit}". Expected a positive integer.`);
+  }
+  if (!Number.isFinite(delayMs) || delayMs < 0) {
+    throw new Error(`Invalid --delay-ms "${delayMs}". Expected a non-negative number.`);
+  }
+
+  const resolvedCal = path.resolve(calFolder);
+  return {
+    calFolder: resolvedCal,
+    group,
+    split,
+    limit,
+    onlyAnalysed,
+    profileDir: profileDir ? path.resolve(profileDir) : path.join(resolvedCal, '.browser-profile'),
+    delayMs,
+    channel,
+    dryRun,
+  };
+}
+
+function printUsage() {
+  console.log(
+    [
+      'Usage:',
+      '  node scripts/calibration/collect-labels.mjs <calFolder> [options]',
+      '',
+      'Options:',
+      '  --group magnus|hikaru|control|elite|all   Default: elite (magnus + hikaru)',
+      '  --split train|test|all                    Default: all',
+      '  --limit <n>                               Max games to collect in this run',
+      '  --only-analysed                           Filter to games with analyses/<id>.json',
+      '  --profile-dir <path>                      Default: <calFolder>/.browser-profile',
+      '  --delay-ms <n>                            Delay between games (default: 3000)',
+      '  --channel <name>                          Browser channel (msedge, chrome, chromium)',
+      '  --dry-run                                 Print pending games without launching browser',
+    ].join('\n'),
+  );
+}
+
+function normalizeClassification(raw) {
+  if (raw === null || raw === undefined) return { classification: 'unknown', rawClassification: '' };
+  const text = String(raw).trim();
+  if (!text) return { classification: 'unknown', rawClassification: '' };
+
+  if (text === '!!') return { classification: 'brilliant', rawClassification: text };
+  if (text === '!') return { classification: 'great', rawClassification: text };
+  if (text === '!?') return { classification: 'tricky', rawClassification: text };
+  if (text === '?!') return { classification: 'inaccuracy', rawClassification: text };
+  if (text === '??') return { classification: 'blunder', rawClassification: text };
+  if (text === '?') return { classification: 'mistake', rawClassification: text };
+
+  const key = text
+    .toLowerCase()
+    .replace(/classif(?:ication|ier)[_\s-]*/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  if (CLASSIFICATION_MAP.has(key)) {
+    return { classification: CLASSIFICATION_MAP.get(key), rawClassification: text };
+  }
+
+  for (const [alias, mapped] of CLASSIFICATION_MAP.entries()) {
+    if (key.includes(alias)) {
+      return { classification: mapped, rawClassification: text };
+    }
+  }
+
+  return { classification: 'unknown', rawClassification: text };
+}
+
+function formatEval(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toFixed(2)}`;
+  }
+  if (typeof value === 'object') {
+    if (value.mate !== undefined && value.mate !== null) {
+      return `${value.mate < 0 ? '-' : ''}M${Math.abs(value.mate)}`;
+    }
+    if (typeof value.cp === 'number' && Number.isFinite(value.cp)) {
+      const pawns = value.cp / 100;
+      return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
+    }
+    if (typeof value.score === 'number' && Number.isFinite(value.score)) {
+      return `${value.score > 0 ? '+' : ''}${value.score.toFixed(2)}`;
+    }
+  }
+  return null;
+}
+
+function matchesGroup(gameGroup, filterGroup) {
+  if (filterGroup === 'all') return true;
+  if (filterGroup === 'elite') return gameGroup === 'magnus' || gameGroup === 'hikaru';
+  return gameGroup === filterGroup;
+}
+
+function writeJsonAtomic(targetPath, data) {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = path.join(dir, `${path.basename(targetPath, '.json')}.tmp`);
+  fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, targetPath);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function loadPlaywright() {
+  for (const pkg of ['playwright', 'playwright-core']) {
+    try {
+      const mod = await import(pkg);
+      return { chromium: mod.chromium ?? mod.default?.chromium, source: pkg };
+    } catch {
+      // Try next package name.
+    }
+  }
+  throw new Error(
+    'Playwright is not installed. Install playwright or playwright-core (e.g. npm i -D playwright-core) or run with NODE_PATH pointing to an existing installation.',
+  );
+}
+
+async function launchBrowser(chromium, profileDir, requestedChannel) {
+  fs.mkdirSync(profileDir, { recursive: true });
+  const baseOptions = {
+    headless: false,
+    viewport: { width: 1366, height: 900 },
+  };
+  const candidates = requestedChannel ? [requestedChannel] : [null, 'msedge', 'chrome'];
+  let lastError = null;
+
+  for (const candidate of candidates) {
+    try {
+      const options = candidate ? { ...baseOptions, channel: candidate } : baseOptions;
+      const context = await chromium.launchPersistentContext(profileDir, options);
+      return { context, channel: candidate ?? 'chromium' };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw new Error(`Could not launch a browser context. Last error: ${lastError?.message ?? lastError}`);
+}
+
+function isLikelyReviewResponseUrl(url) {
+  return /\/(review|analysis|caps|move[-_]?analysis|game[-_]?review|callback\/live\/game)/i.test(url);
+}
+
+function extractMovesFromJsonPayload(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+
+  const accuracy = extractAccuracyFromObject(payload);
+  const visited = new Set();
+  const queue = [payload];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+
+    if (Array.isArray(current) && current.length >= 2) {
+      const parsed = tryParseMoveArray(current);
+      if (parsed && parsed.length >= 2) {
+        return { moves: parsed, accuracy };
+      }
+    }
+
+    if (!Array.isArray(current)) {
+      for (const value of Object.values(current)) {
+        if (value && typeof value === 'object') {
+          queue.push(value);
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+function extractAccuracyFromObject(payload) {
+  const candidates = [
+    payload.CAPS,
+    payload.caps,
+    payload.accuracies,
+    payload.accuracy,
+    payload.gameReview?.accuracies,
+    payload.data?.accuracies,
+    payload.data?.CAPS,
+  ];
+  for (const entry of candidates) {
+    if (!entry || typeof entry !== 'object') continue;
+    const white = toFiniteNumber(entry.white ?? entry.White ?? entry.w);
+    const black = toFiniteNumber(entry.black ?? entry.Black ?? entry.b);
+    if (white !== null && black !== null) {
+      return { white, black };
+    }
+  }
+  return null;
+}
+
+function toFiniteNumber(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const parsed = Number(value.replace('%', '').trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function tryParseMoveArray(items) {
+  let classifiedCount = 0;
+  const moves = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+
+    const rawClass =
+      item.classificationName ??
+      item.classification ??
+      item.moveClass ??
+      item.moveClassification ??
+      item.classifier ??
+      item.reviewClass ??
+      item.bestMoveClass ??
+      null;
+
+    const san =
+      typeof item.san === 'string'
+        ? item.san
+        : typeof item.move === 'string'
+          ? item.move
+          : typeof item.moveSan === 'string'
+            ? item.moveSan
+            : typeof item.notation === 'string'
+              ? item.notation
+              : null;
+
+    if (rawClass === null && san === null) return null;
+
+    const normalized = normalizeClassification(rawClass);
+    if (rawClass !== null) classifiedCount += 1;
+
+    const plyRaw = item.ply ?? item.halfMove ?? item.moveNumber;
+    const ply = Number.isInteger(plyRaw) && plyRaw >= 1 ? plyRaw : i + 1;
+    const colorRaw = String(item.color ?? item.side ?? '').toLowerCase();
+    const color = colorRaw === 'white' || colorRaw === 'w'
+      ? 'white'
+      : colorRaw === 'black' || colorRaw === 'b'
+        ? 'black'
+        : ply % 2 === 1
+          ? 'white'
+          : 'black';
+
+    const evalValue = formatEval(
+      item.eval ?? item.evaluation ?? item.score ?? item.bestEval ?? item.cp ?? null,
+    );
+
+    const record = {
+      ply,
+      color,
+      san: san ?? '',
+      classification: normalized.classification,
+    };
+    if (normalized.classification === 'unknown' && normalized.rawClassification) {
+      record.rawClassification = normalized.rawClassification;
+    }
+    if (evalValue !== null) {
+      record.eval = evalValue;
+    }
+    moves.push(record);
+  }
+
+  if (classifiedCount === 0) return null;
+  return moves;
+}
+
+async function detectBlocker(page) {
+  const url = page.url();
+  if (/\/login\b|\/signin\b|accounts\.google\.com/i.test(url)) {
+    return {
+      kind: 'login',
+      reason: `Redirected to login page (${url}).`,
+    };
+  }
+
+  const info = await page.evaluate(() => {
+    const title = (document.title || '').toLowerCase();
+    const bodyText = (document.body?.innerText || '').toLowerCase().slice(0, 6000);
+    const hasChallengeFrame = Boolean(
+      document.querySelector(
+        'iframe[src*="challenges.cloudflare.com"], iframe[src*="hcaptcha.com"], iframe[src*="recaptcha"], .cf-turnstile, #cf-challenge-running',
+      ),
+    );
+    const hasLoginForm = Boolean(
+      document.querySelector('form[action*="login"], input[name="_password"], input[type="password"]'),
+    );
+    return { title, bodyText, hasChallengeFrame, hasLoginForm };
+  });
+
+  if (
+    info.hasChallengeFrame ||
+    info.title.includes('just a moment') ||
+    info.bodyText.includes('verify you are human') ||
+    info.bodyText.includes('checking your browser')
+  ) {
+    return {
+      kind: 'challenge',
+      reason: 'Anti-bot or CAPTCHA challenge detected on the page.',
+    };
+  }
+
+  if (info.hasLoginForm && info.bodyText.includes('log in')) {
+    return {
+      kind: 'login',
+      reason: 'Login form detected on the page.',
+    };
+  }
+
+  const paywallPatterns = [
+    "you've reached your daily limit",
+    'reached your daily game review',
+    'daily game review limit',
+    'free game review used',
+    'upgrade for unlimited game reviews',
+    'get unlimited game reviews',
+    'try diamond',
+    'upgrade to diamond',
+  ];
+  for (const pattern of paywallPatterns) {
+    if (info.bodyText.includes(pattern)) {
+      return {
+        kind: 'paywall',
+        reason: `Daily Game Review limit or paywall detected ("${pattern}").`,
+      };
+    }
+  }
+
+  return null;
+}
+
+async function extractFromDom(page) {
+  const raw = await page.evaluate(() => {
+    const nodes = Array.from(
+      document.querySelectorAll('[data-ply], [data-node], .node[class*="move"], wc-vertical-move-list .node'),
+    );
+
+    const moves = [];
+    for (const el of nodes) {
+      const plyAttr = el.getAttribute('data-ply') ?? el.getAttribute('data-node');
+      const ply = plyAttr ? Number.parseInt(plyAttr, 10) : moves.length + 1;
+      if (!Number.isFinite(ply) || ply < 1) continue;
+
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const sanMatch = text.match(/([O0]-[O0](?:-[O0])?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)/);
+      const san = sanMatch ? sanMatch[1] : text;
+      if (!san) continue;
+
+      const classHints = [];
+      const iconEl = el.querySelector(
+        '[class*="classification"], [data-classification], [data-glyph], [aria-label], [title]',
+      );
+      if (iconEl) {
+        classHints.push(
+          iconEl.getAttribute('data-classification'),
+          iconEl.getAttribute('aria-label'),
+          iconEl.getAttribute('title'),
+          iconEl.getAttribute('class'),
+        );
+      }
+      classHints.push(el.getAttribute('data-classification'), el.getAttribute('aria-label'), el.getAttribute('class'));
+
+      const evalEl = el.querySelector('[class*="eval"], [class*="score"]');
+      const evalText = evalEl ? (evalEl.textContent || '').trim() : null;
+
+      moves.push({
+        ply,
+        san,
+        classHints: classHints.filter(Boolean).join(' '),
+        evalText,
+      });
+    }
+
+    const accuracyValues = Array.from(
+      document.querySelectorAll('[class*="accuracy"] [class*="value"], [data-cy*="accuracy"], .accuracy-score-value'),
+    )
+      .map((el) => (el.textContent || '').trim())
+      .filter((t) => /^\d{1,3}(?:\.\d+)?%?$/.test(t));
+
+    return { moves, accuracyValues };
+  });
+
+  if (!raw.moves || raw.moves.length === 0) return null;
+
+  const deduped = new Map();
+  for (const item of raw.moves) {
+    if (!deduped.has(item.ply)) {
+      deduped.set(item.ply, item);
+    }
+  }
+
+  const ordered = Array.from(deduped.values()).sort((a, b) => a.ply - b.ply);
+  let recognizedCount = 0;
+  const moves = ordered.map((item) => {
+    const normalized = normalizeClassification(item.classHints);
+    if (normalized.classification !== 'unknown') recognizedCount += 1;
+    const record = {
+      ply: item.ply,
+      color: item.ply % 2 === 1 ? 'white' : 'black',
+      san: item.san,
+      classification: normalized.classification,
+    };
+    if (normalized.classification === 'unknown' && normalized.rawClassification) {
+      record.rawClassification = normalized.rawClassification;
+    }
+    if (item.evalText) {
+      record.eval = item.evalText;
+    }
+    return record;
+  });
+
+  if (recognizedCount === 0) return null;
+
+  let accuracy = null;
+  if (raw.accuracyValues.length >= 2) {
+    const first = toFiniteNumber(raw.accuracyValues[0]);
+    const second = toFiniteNumber(raw.accuracyValues[1]);
+    if (first !== null && second !== null) {
+      accuracy = { white: first, black: second };
+    }
+  }
+
+  return { moves, accuracy };
+}
+
+function buildBlockerInstructions(blocker, profileDir) {
+  const lines = [
+    '',
+    `[PAUSED] ${blocker.reason}`,
+    'All previously saved label files remain intact.',
+    '',
+  ];
+  if (blocker.kind === 'login') {
+    lines.push(
+      'What to do:',
+      `  1. Complete sign-in manually in the opened browser window (session is saved in ${profileDir}).`,
+      '  2. Re-run the exact same command to resume from the remaining games.',
+    );
+  } else if (blocker.kind === 'challenge') {
+    lines.push(
+      'What to do:',
+      '  1. Complete the verification challenge manually in the browser window.',
+      '  2. Wait a moment, then re-run the exact same command to resume.',
+    );
+  } else if (blocker.kind === 'paywall') {
+    lines.push(
+      'What to do:',
+      '  1. Your account has hit a Game Review limit or paywall for now.',
+      '  2. Re-run the exact same command later once Game Review is available again.',
+    );
+  }
+  return lines.join('\n');
+}
+
+async function collectOneGame(page, game, labelsDir, profileDir) {
+  const url = `https://www.chess.com/analysis/game/live/${game.id}?tab=review`;
+  let captured = null;
+
+  const onResponse = async (response) => {
+    if (captured) return;
+    const responseUrl = response.url();
+    if (!isLikelyReviewResponseUrl(responseUrl)) return;
+    const contentType = response.headers()['content-type'] || '';
+    if (!contentType.includes('application/json')) return;
+    try {
+      const json = await response.json();
+      const extracted = extractMovesFromJsonPayload(json);
+      if (extracted && extracted.moves.length > 0) {
+        captured = extracted;
+      }
+    } catch {
+      // Ignore non-JSON or aborted responses.
+    }
+  };
+
+  page.on('response', onResponse);
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+
+    const deadline = Date.now() + 20_000;
+    let extraction = null;
+
+    while (Date.now() < deadline) {
+      const blocker = await detectBlocker(page);
+      if (blocker) {
+        console.error(buildBlockerInstructions(blocker, profileDir));
+        return { status: 'blocked', blocker };
+      }
+
+      if (captured && captured.moves.length > 0) {
+        extraction = captured;
+        break;
+      }
+
+      const domResult = await extractFromDom(page);
+      if (domResult && domResult.moves.length >= Math.min(game.uci.length, 4)) {
+        extraction = domResult;
+        if (domResult.moves.length >= game.uci.length) {
+          break;
+        }
+      }
+
+      await sleep(1000);
+    }
+
+    if (!extraction) {
+      const blocker = await detectBlocker(page);
+      if (blocker) {
+        console.error(buildBlockerInstructions(blocker, profileDir));
+        return { status: 'blocked', blocker };
+      }
+      return { status: 'missing' };
+    }
+
+    const partial = extraction.moves.length < game.uci.length;
+    const output = {
+      id: String(game.id),
+      source: 'chess.com',
+      collectedAt: new Date().toISOString(),
+      url,
+      accuracy: extraction.accuracy ?? game.accuracy ?? null,
+      moves: extraction.moves,
+    };
+    if (partial) {
+      output.partial = true;
+    }
+
+    const targetPath = path.join(labelsDir, `${game.id}.json`);
+    writeJsonAtomic(targetPath, output);
+    return { status: 'saved', count: extraction.moves.length, expected: game.uci.length, partial };
+  } finally {
+    page.off('response', onResponse);
+  }
+}
+
+async function main() {
+  const opts = parseArgs(process.argv);
+  const gamesPath = path.join(opts.calFolder, 'games.json');
+  const analysesDir = path.join(opts.calFolder, 'analyses');
+  const labelsDir = path.join(opts.calFolder, 'labels');
+
+  if (!fs.existsSync(gamesPath)) {
+    throw new Error(`games.json not found at ${gamesPath}`);
+  }
+
+  const allGames = JSON.parse(fs.readFileSync(gamesPath, 'utf8'));
+  const existingLabels = new Set();
+  if (fs.existsSync(labelsDir)) {
+    for (const entry of fs.readdirSync(labelsDir)) {
+      if (entry.endsWith('.json')) {
+        existingLabels.add(entry.slice(0, -5));
+      }
+    }
+  }
+
+  const matching = allGames.filter((game) => {
+    if (!matchesGroup(game.group, opts.group)) return false;
+    if (opts.split !== 'all' && game.split !== opts.split) return false;
+    if (opts.onlyAnalysed && !fs.existsSync(path.join(analysesDir, `${game.id}.json`))) return false;
+    return true;
+  });
+
+  const alreadyLabelled = matching.filter((game) => existingLabels.has(String(game.id))).length;
+  let pending = matching.filter((game) => !existingLabels.has(String(game.id)));
+  if (opts.limit !== null) {
+    pending = pending.slice(0, opts.limit);
+  }
+
+  console.log(
+    [
+      `Calibration folder : ${opts.calFolder}`,
+      `Filter             : group=${opts.group}, split=${opts.split}, onlyAnalysed=${opts.onlyAnalysed}`,
+      `Total in games.json: ${allGames.length}`,
+      `Matching filter    : ${matching.length}`,
+      `Already labelled   : ${alreadyLabelled}`,
+      `Pending this run   : ${pending.length}`,
+      `Profile dir        : ${opts.profileDir}`,
+    ].join('\n'),
+  );
+
+  if (opts.dryRun) {
+    const preview = pending.slice(0, 10).map((g) => `  - ${g.id} (${g.group}/${g.split}, ${g.uci.length} plies)`);
+    if (preview.length > 0) {
+      console.log('First pending games:');
+      console.log(preview.join('\n'));
+      if (pending.length > preview.length) {
+        console.log(`  ... and ${pending.length - preview.length} more`);
+      }
+    }
+    return;
+  }
+
+  if (pending.length === 0) {
+    console.log('Nothing to collect.');
+    return;
+  }
+
+  const { chromium, source } = await loadPlaywright();
+  console.log(`Loaded ${source}. Launching visible persistent browser...`);
+  const { context, channel } = await launchBrowser(chromium, opts.profileDir, opts.channel);
+  console.log(`Browser channel: ${channel}`);
+
+  let stopRequested = false;
+  const onSignal = () => {
+    stopRequested = true;
+    console.log('\nStop signal received. Finishing cleanup and keeping saved labels.');
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  let saved = 0;
+  let missing = 0;
+  let exitCode = 0;
+
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    for (let i = 0; i < pending.length; i += 1) {
+      if (stopRequested) break;
+      const game = pending[i];
+      console.log(`[${i + 1}/${pending.length}] Game ${game.id} (${game.group}/${game.split}, ${game.uci.length} plies)...`);
+
+      try {
+        const result = await collectOneGame(page, game, labelsDir, opts.profileDir);
+        if (result.status === 'blocked') {
+          exitCode = 2;
+          break;
+        }
+        if (result.status === 'saved') {
+          saved += 1;
+          const partialNote = result.partial ? ' [partial]' : '';
+          console.log(`  Saved ${result.count}/${result.expected} moves${partialNote}.`);
+        } else {
+          missing += 1;
+          console.log('  Could not extract move classifications (skipped).');
+        }
+      } catch (err) {
+        missing += 1;
+        console.error(`  Error on game ${game.id}: ${err.message}`);
+      }
+
+      if (i + 1 < pending.length && !stopRequested && opts.delayMs > 0) {
+        await sleep(opts.delayMs);
+      }
+    }
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    await context.close();
+  }
+
+  console.log(`Done. Saved: ${saved}, skipped: ${missing}.`);
+  if (exitCode !== 0) {
+    process.exit(exitCode);
+  }
+}
+
+main().catch((err) => {
+  console.error(err.message);
+  process.exit(1);
+});
