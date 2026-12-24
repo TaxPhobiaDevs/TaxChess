@@ -56,25 +56,34 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
   }, [mode, queue]);
 
   // Start at once: the level of this tab, else the Chess.com rating once the profile is known.
-  // Only review needs the server; the daily streak loads beside the puzzle and may fail on its own.
   useEffect(() => {
-    if (started.current) return;
-    if (mode === 'review' ? authLoading : mode !== 'daily' && authLoading && savedLevel() === null) return;
+    if (started.current || mode === 'daily' || mode === 'review') return;
+    if (authLoading && savedLevel() === null) return;
     started.current = true;
     const start = sessionLevel(profile);
     setLevel(start);
     levelRef.current = start;
-    let live = true;
-    const fail = (failure: unknown) => { if (live) setError(failure instanceof Error ? failure.message : 'Errore, riprova.'); };
-    if (mode === 'daily') {
-      fetchDaily().then((today) => live && setPuzzle(today.puzzle)).catch(fail);
-    } else if (mode !== 'review') {
-      void next(null);
-    }
-    if (mode === 'review' && profile) fetchMine().then((mine) => live && void next(mine.stats.review)).catch(fail);
-    return () => { live = false; };
+    void next(null);
     // Runs once per page: `next` changes at every puzzle.
-  }, [authLoading, profile, mode, blind]);
+  }, [authLoading, profile, mode]);
+
+  // The daily puzzle needs no account, so it does not wait for one.
+  useEffect(() => {
+    if (mode !== 'daily') return;
+    let live = true;
+    fetchDaily().then((today) => live && setPuzzle(today.puzzle))
+      .catch((failure: unknown) => live && setError(failure instanceof Error ? failure.message : 'Errore, riprova.'));
+    return () => { live = false; };
+  }, [mode]);
+
+  // Review is the one mode that needs the server: the player's missed puzzles.
+  useEffect(() => {
+    if (mode !== 'review' || authLoading || !profile) return;
+    let live = true;
+    fetchMine().then((mine) => live && void next(mine.stats.review))
+      .catch((failure: unknown) => live && setError(failure instanceof Error ? failure.message : 'Errore, riprova.'));
+    return () => { live = false; };
+  }, [mode, authLoading, profile?.user_id]);
 
   // The daily streak, once the player is known; without it the daily puzzle still plays.
   useEffect(() => {
@@ -87,7 +96,7 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
   const onFinish = useCallback((solved: boolean) => {
     if (!puzzle) return;
     markSeen(puzzle.id);
-    if (mode === 'puzzle' || mode === 'hard') {
+    if ((mode === 'puzzle' || mode === 'hard') && !blind) {
       const after = nextLevel(levelRef.current, puzzle.rating, solved);
       setDelta(after - levelRef.current);
       setLevel(after);

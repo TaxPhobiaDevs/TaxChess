@@ -76,7 +76,8 @@ async function seeksRoute(req: VercelRequest, res: VercelResponse, path: string[
       let query = db().from('chess_seeks').select('*').is('game_id', null).eq('is_private', false)
         .eq('base_seconds', body.base).eq('inc_seconds', body.inc).eq('rated', body.rated)
         .neq('user_id', me.user_id).gt('expires_at', now).order('created_at', { ascending: true }).limit(10);
-      if (body.rated && myRating !== null) query = query.gte('rating', myRating - RATED_WINDOW).lte('rating', myRating + RATED_WINDOW);
+      // Players without a Chess.com rating match anyone, so nobody waits forever.
+      if (body.rated && myRating !== null) query = query.or(`rating.is.null,and(rating.gte.${myRating - RATED_WINDOW},rating.lte.${myRating + RATED_WINDOW})`);
       const found = await query;
       if (found.error) throw found.error;
       for (const candidate of found.data as unknown as SeekRow[]) {

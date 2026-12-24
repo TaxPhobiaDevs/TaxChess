@@ -25,8 +25,8 @@ async function chesscom<T>(path: string, timeoutMs = 8000): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function saveRatings(userId: string, username: string | null, timeoutMs?: number): Promise<Profile> {
-  const ratings = username ? chesscomRatings(await chesscom<ChesscomStats>(`${username}/stats`, timeoutMs)) : {};
+async function saveRatings(userId: string, username: string | null): Promise<Profile> {
+  const ratings = username ? chesscomRatings(await chesscom<ChesscomStats>(`${username}/stats`)) : {};
   const saved = await db().from('chess_profiles')
     .update({ chesscom_username: username, chesscom_checked_at: username ? new Date().toISOString() : null, ratings })
     .eq('user_id', userId).select('*').single();
@@ -37,15 +37,21 @@ async function saveRatings(userId: string, username: string | null, timeoutMs?: 
 
 /** Ratings follow Chess.com: refreshed at most every few hours, and a Chess.com outage keeps the old ones. */
 export async function freshRatings(profile: Profile): Promise<Profile> {
-  if (!profile.chesscom_username) return profile;
+  const username = profile.chesscom_username;
+  if (!username) return profile;
   if (profile.chesscom_checked_at && Date.now() - Date.parse(profile.chesscom_checked_at) < REFRESH_MS) return profile;
+  const update: Partial<Profile> = { chesscom_checked_at: new Date().toISOString() };
   try {
     // shortcut: refreshed inside /api/me with a short timeout so a slow Chess.com never holds the page; move to a cron if it slows logins.
-    return await saveRatings(profile.user_id, profile.chesscom_username, 2500);
+    update.ratings = chesscomRatings(await chesscom<ChesscomStats>(`${username}/stats`, 2500));
   } catch (error) {
-    console.error(error);
-    return profile;
+    console.error(error); // keeps the old ratings, and waits for the next refresh instead of retrying at every page
   }
+  // Only if still linked to the same account: an unlink during the fetch wins.
+  const saved = await db().from('chess_profiles').update(update)
+    .eq('user_id', profile.user_id).eq('chesscom_username', username).select('*').maybeSingle();
+  if (saved.error) { console.error(saved.error); return profile; }
+  return (saved.data as unknown as Profile | null) ?? profile;
 }
 
 /** /api/chesscom: GET the code, POST { username } to link after the check, DELETE to unlink. */
