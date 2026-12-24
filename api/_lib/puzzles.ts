@@ -58,19 +58,22 @@ const attemptBody = z.object({
   solved: z.boolean(),
 });
 
+// shortcut: the client says whether it solved the puzzle and the solutions are public files, so a cheater can lie; add server-issued puzzles and solve-time checks if the puzzle board gets abused.
+// shortcut: two rated attempts finishing at the same instant both start from the same rating and one update is lost; rare at one puzzle every few seconds.
 async function saveAttempt(me: Profile, body: z.infer<typeof attemptBody>) {
   // Far more than anyone can solve by hand: stops scripts, not players.
   if (await recentCount('chess_puzzle_attempts', me.user_id, 60) >= 30) throw new HttpError(429, 'Troppi puzzle in poco tempo, riprova tra un minuto.', 'rate_limited');
   const puzzle = await findPuzzle(body.id, body.band);
   if (body.mode === 'daily' && (await dailyPuzzle()).puzzle.id !== puzzle.id) throw new HttpError(400, 'Non è il puzzle di oggi.', 'not_daily');
 
-  const before = await db().from('chess_puzzle_attempts').select('id').eq('user_id', me.user_id).eq('puzzle_id', puzzle.id).limit(1);
-  if (before.error) throw before.error;
-  const rated = RATED_MODES.includes(body.mode) && before.data.length === 0;
-
-  const inserted = await db().from('chess_puzzle_attempts').insert({
-    user_id: me.user_id, puzzle_id: puzzle.id, rating: puzzle.rating, themes: puzzle.themes, solved: body.solved, mode: body.mode, rated,
-  });
+  // Only the first attempt on a puzzle is rated: the unique index (user_id, puzzle_id) where rated makes a second one fail, also when two arrive together.
+  const row = { user_id: me.user_id, puzzle_id: puzzle.id, rating: puzzle.rating, themes: puzzle.themes, solved: body.solved, mode: body.mode };
+  let rated = RATED_MODES.includes(body.mode);
+  let inserted = await db().from('chess_puzzle_attempts').insert({ ...row, rated });
+  if (rated && inserted.error?.code === '23505') {
+    rated = false;
+    inserted = await db().from('chess_puzzle_attempts').insert({ ...row, rated });
+  }
   if (inserted.error) throw inserted.error;
 
   const current = puzzleRating(me);
@@ -84,6 +87,7 @@ async function saveAttempt(me: Profile, body: z.infer<typeof attemptBody>) {
 
 const runBody = z.object({ mode: z.enum(['storm', 'streak']), score: z.number().int().min(0) });
 
+// shortcut: the score comes from the client, only capped and rate limited; move to server-run sessions if the leaderboards get forged.
 async function saveRun(me: Profile, body: z.infer<typeof runBody>) {
   if (body.score > MAX_SCORE[body.mode]) throw new HttpError(400, 'Punteggio non valido.', 'invalid_score');
   if (await recentCount('chess_puzzle_runs', me.user_id, 3600, { mode: body.mode }) >= 30) throw new HttpError(429, 'Troppe partite in poco tempo, riprova più tardi.', 'rate_limited');

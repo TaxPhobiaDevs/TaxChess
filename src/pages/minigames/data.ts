@@ -1,0 +1,81 @@
+import { api } from '@/lib/api';
+import type { Rating } from '@shared/glicko';
+import { bandOf, toPuzzle, type AttemptMode, type Puzzle, type PuzzleRow, type PuzzleStats, type RunMode } from '@shared/puzzles';
+
+// Each band file is ~200 KB: loaded once per visit, then kept in memory.
+const bands = new Map<number, Promise<PuzzleRow[]>>();
+
+export function loadBand(band: number) {
+  if (!bands.has(band)) {
+    const loading = fetch(`/puzzles/${band}.json`).then((response) => {
+      if (!response.ok) throw new Error('Puzzle non disponibili, riprova.');
+      return response.json() as Promise<PuzzleRow[]>;
+    });
+    loading.catch(() => bands.delete(band));
+    bands.set(band, loading);
+  }
+  return bands.get(band)!;
+}
+
+const SEEN_KEY = 'taxchess.puzzles.seen';
+const SEEN_MAX = 3000;
+
+function seen(): string[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markSeen(id: string) {
+  const list = seen().filter((item) => item !== id);
+  list.push(id);
+  localStorage.setItem(SEEN_KEY, JSON.stringify(list.slice(-SEEN_MAX)));
+}
+
+/** A puzzle near `rating` not shown on this device lately (or any, once a band is used up). */
+export async function pickPuzzle(rating: number, skip: Set<string> = new Set()): Promise<Puzzle> {
+  const band = bandOf(rating);
+  const rows = await loadBand(band);
+  const done = new Set(seen());
+  const start = Math.floor(Math.random() * rows.length);
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[(start + i) % rows.length];
+    if (!done.has(row[0]) && !skip.has(row[0])) return toPuzzle(row, band);
+  }
+  return toPuzzle(rows[start], band);
+}
+
+/** A puzzle by id: its band comes from its rating, as the files are split by rating. */
+export async function puzzleById(id: string, rating: number): Promise<Puzzle | null> {
+  const band = bandOf(rating);
+  const row = (await loadBand(band)).find((item) => item[0] === id);
+  return row ? toPuzzle(row, band) : null;
+}
+
+export interface AttemptResult { rated: boolean; rating: Rating; delta: number }
+
+export const saveAttempt = (puzzle: Puzzle, mode: AttemptMode, solved: boolean) =>
+  api<AttemptResult>('puzzles/attempt', { body: { id: puzzle.id, band: puzzle.band, mode, solved } });
+
+export const saveRun = (mode: RunMode, score: number) => api<{ ok: true }>('puzzles/run', { body: { mode, score } });
+
+export interface MyPuzzles {
+  rating: Rating;
+  stats: PuzzleStats;
+  records: Record<RunMode, number | null>;
+  daily: { streak: number; solvedToday: boolean; triedToday: boolean };
+}
+
+export const fetchMine = () => api<MyPuzzles>('puzzles/me');
+
+export const fetchDaily = () => api<{ date: string; puzzle: Puzzle }>('puzzles/daily', { auth: false });
+
+export type Board = 'storm' | 'streak' | 'rating';
+export type Period = 'day' | 'week' | 'all';
+export interface LeaderRow { user_id: string; username: string; avatar_url: string | null; score?: number; rating?: number; games?: number }
+
+export const fetchLeaderboard = (board: Board, period: Period) =>
+  api<{ rows: LeaderRow[] }>(`puzzles/leaderboard?board=${board}&period=${period}`, { auth: false });

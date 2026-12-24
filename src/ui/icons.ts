@@ -54,4 +54,5 @@ export {
   DangerTriangleBoldIcon as IconSuspicious,
   MagnifierBoldIcon as IconReview,
   UploadLinearIcon as IconUpload,
+  PuzzleBoldIcon as IconPuzzle,
 } from '@solar-icons/react';

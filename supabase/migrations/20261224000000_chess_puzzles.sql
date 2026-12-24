@@ -13,6 +13,8 @@ create table if not exists public.chess_puzzle_attempts (
 );
 create index if not exists chess_puzzle_attempts_user_time on public.chess_puzzle_attempts (user_id, created_at desc);
 create index if not exists chess_puzzle_attempts_user_puzzle on public.chess_puzzle_attempts (user_id, puzzle_id);
+-- Only one rated attempt per player and puzzle, even with two requests at once.
+create unique index if not exists chess_puzzle_attempts_rated_once on public.chess_puzzle_attempts (user_id, puzzle_id) where rated;
 
 create table if not exists public.chess_puzzle_runs (
   id bigint generated always as identity primary key,
