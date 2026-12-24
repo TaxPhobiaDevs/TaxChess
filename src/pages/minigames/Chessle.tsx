@@ -74,7 +74,7 @@ export default function Chessle() {
               const hints = chessleHints(line, target.san);
               return (
                 <li key={row} className="chessle-row">
-                  {line.map((san, at) => <span key={at} className={`chessle-cell hint-${hints[at]}`} title={HINT_TEXT[hints[at]]}><MoveText san={san} /></span>)}
+                  {line.map((san, at) => <span key={at} className={`chessle-cell hint-${hints[at]}`} title={HINT_TEXT[hints[at]]}><MoveText san={san} /><span className="visually-hidden">: {HINT_TEXT[hints[at]]}</span></span>)}
                 </li>
               );
             })}
