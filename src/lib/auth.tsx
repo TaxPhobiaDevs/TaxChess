@@ -26,7 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { profile: next } = await api<{ profile: Profile }>('me');
       setProfile(next);
     } catch {
-      setProfile(null);
+      // A failed refresh keeps the same player's profile, so a network blip does not log them out of saving.
+      setProfile((previous) => (previous?.user_id === active.user.id ? previous : null));
     }
   }, []);
 

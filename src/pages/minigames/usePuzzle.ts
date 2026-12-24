@@ -26,8 +26,8 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
   // Pending replies and resets, dropped when the puzzle changes so they never land on the next one.
   const timers = useRef<number[]>([]);
   const later = useCallback((run: () => void, ms: number) => { timers.current.push(window.setTimeout(run, ms)); }, []);
-  // Puzzles expect the exact promotion, so the promotion picker always shows.
-  const puzzleSettings = useMemo(() => ({ ...settings, autoQueen: false }), [settings]);
+  // Puzzles expect the exact promotion, so the picker always shows (premoves would promote to a queen).
+  const puzzleSettings = useMemo(() => ({ ...settings, autoQueen: false, premoves: false }), [settings]);
 
   const play = useCallback((from: string, uci: string) => {
     const chess = new Chess(from);

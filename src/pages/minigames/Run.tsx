@@ -71,6 +71,8 @@ export default function Run({ mode }: { mode: RunMode }) {
   };
 
   const finish = useCallback((score: number) => {
+    if (phaseRef.current !== 'running') return;
+    phaseRef.current = 'over';
     setPhase('over');
     void play('end', settings);
     if (!profile || score === 0) return;
