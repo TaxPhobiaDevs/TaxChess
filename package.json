@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "node scripts/migrate.mjs && tsc --noEmit && tsc -p tsconfig.api.json && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.api.json && vite build && node scripts/migrate.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "postinstall": "patch-package"

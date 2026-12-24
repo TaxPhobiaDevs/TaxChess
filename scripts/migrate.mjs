@@ -24,9 +24,11 @@ if (!process.env.DATABASE_CA) {
 
 // Verified TLS: the URL carries the database password, it must never travel in clear or to an impostor.
 const ssl = { ca: process.env.DATABASE_CA.replace(/\\n/g, '\n'), rejectUnauthorized: true };
-const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, ssl, onnotice: () => {} });
 const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
+let sql;
 try {
+  // Inside try: a malformed URL throws, and the uncaught dump would print it with the password.
+  sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, ssl, onnotice: () => {} });
   // One transaction: if any file fails nothing is applied and the build stops.
   await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext('chess_migrations'))`; // two builds at once wait in line
@@ -42,8 +44,8 @@ try {
   });
   console.log('migrate: database up to date');
 } catch (e) {
-  console.error('migrate: failed, nothing applied:', e.message);
+  console.error('migrate: failed, nothing applied:', e.message); // never log e itself: it can hold the URL
   process.exitCode = 1;
 } finally {
-  await sql.end();
+  await sql?.end();
 }
