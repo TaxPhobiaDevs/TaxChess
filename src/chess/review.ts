@@ -121,8 +121,8 @@ function isSacrifice(after: Chess, move: Move, min = SACRIFICE): boolean {
  * and a blunder. These and the constants below are fitted to Chess.com's Game Review of elite games analysed with our
  * engine (scripts/calibration/compare-labels.ts), so they differ from Chess.com's published 2, 5, 10 and 20.
  */
-const GOOD = 2;
-const INACCURACY = 3.5;
+const GOOD = 1.8;
+const INACCURACY = 3.6;
 const MISTAKE = 6;
 const BLUNDER = 24;
 /** A move this close to the engine's choice is as good as it. */
@@ -144,6 +144,8 @@ const MISS_FLOOR = 30;
 const BRILLIANT_LOSS = 3;
 /** Above this the game is already decided, so a sacrifice is not special. */
 const DECIDED = 93;
+/** Non-best sacrifices must still clearly stand out from the alternative. */
+const BRILLIANT_NONBEST_GAP = 0.5;
 /** Theory runs on past the last named position: up to this many plies, while each loses less than BOOK_LOSS. */
 const BOOK_PLIES = 6;
 const BOOK_LOSS = 4;
@@ -298,7 +300,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     const name = book[chess.fen().split(' ').slice(0, 2).join(' ')];
     inBook = inBook && name !== undefined;
     if (inBook && name) opening = name;
-    if (inBook) theory = BOOK_PLIES;
+    if (inBook && loss < BLUNDER) theory = BOOK_PLIES;
     const stillTheory = !inBook && theory > 0 && loss < BOOK_LOSS;
     if (!inBook) theory = stillTheory ? theory - 1 : 0;
 
@@ -318,7 +320,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     if (forced) value = 'forced';
     // The book also holds famous traps: losing to one is still a blunder.
     else if ((inBook && loss < BLUNDER) || stillTheory) value = 'book';
-    else if (loss < BRILLIANT_LOSS && after >= IN_PLAY && alternative < DECIDED && isSacrifice(chess, move, sacrificeMin)) value = 'brilliant';
+    else if ((isBest || (loss < BRILLIANT_LOSS && gap >= BRILLIANT_NONBEST_GAP)) && !move.promotion && after >= IN_PLAY && alternative < DECIDED && isSacrifice(chess, move, sacrificeMin)) value = 'brilliant';
     else if (isBest && !mates && !recaptures && !freePiece && critical) value = 'great';
     else if (isBest || loss <= SAME_AS_BEST) value = 'best';
     // The chance the opponent's slip (or a mate) handed over went unused, without falling into a bad position.
@@ -335,7 +337,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     accuracyLosses.push(isBest || forced ? 0 : Math.max(0, plain(i) - plain(i + 1), ACCURACY_MATE_LOSS[severity]));
     counted.push(!forced);
     if (!forced) counts[color][value] += 1;
-    if (!inBook && !forced) ownMoves[color] += 1;
+    if (value !== 'book' && !forced) ownMoves[color] += 1;
     previous = move;
   });
 
