@@ -438,6 +438,11 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .leaderboard .row-main { display: flex; align-items: center; gap: 10px; font-weight: 800; }
 .leaderboard .rank { width: 28px; text-align: center; font-weight: 900; color: var(--muted); }
 .leaderboard .row.me { background: var(--row); }
+.racer-list .row { min-height: 52px; }
+.racer-list .row.me { background: var(--row); }
+.racer-list .rank { width: 24px; text-align: center; font-weight: 900; color: var(--muted); }
+.racer-list .row-main { display: grid; gap: 6px; }
+.racer-list .progress { height: 8px; }
 /* Minigiochi: indovina */
 .guess .side-foot { display: grid; gap: 14px; }
 .guess-answer dd small { color: var(--muted); font-weight: 700; }

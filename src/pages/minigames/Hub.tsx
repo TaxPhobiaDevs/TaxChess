@@ -2,7 +2,7 @@ import { useEffect, useRef, type ComponentType } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
-import { IconBlitz, IconBook, IconBrain, IconCrown, IconCup, IconEngine, IconEye, IconGame, IconMedal, IconPuzzle, IconRefresh, IconStar, IconStopwatch, IconTarget } from '@/ui/icons';
+import { IconBlitz, IconBook, IconBrain, IconCrown, IconCup, IconEngine, IconEye, IconFlag, IconGame, IconMedal, IconPuzzle, IconRefresh, IconStar, IconStopwatch, IconTarget } from '@/ui/icons';
 import { displayRating, INITIAL_RATING } from '@shared/glicko';
 
 interface Mode { to: string; title: string; text: string; Icon: ComponentType<{ size?: number }>; login?: boolean }
@@ -14,6 +14,7 @@ const MODES: Mode[] = [
   { to: 'difficili', title: 'Puzzle difficili', text: '300 punti sopra il tuo rating', Icon: IconBrain },
   { to: 'streak', title: 'Puzzle Streak', text: 'Sempre più difficili, al primo errore finisce', Icon: IconBlitz },
   { to: 'storm', title: 'Puzzle Storm', text: '3 minuti, quanti ne risolvi?', Icon: IconStopwatch },
+  { to: 'racer', title: 'Puzzle Racer', text: 'Gara live con gli amici sugli stessi puzzle', Icon: IconFlag },
   { to: 'ripasso', title: 'Ripasso errori', text: 'I puzzle che hai sbagliato', Icon: IconRefresh, login: true },
   { to: 'statistiche', title: 'Statistiche', text: 'Rating, temi forti e deboli', Icon: IconMedal, login: true },
   { to: 'classifiche', title: 'Classifiche', text: 'Storm, Streak e rating puzzle', Icon: IconCup },
