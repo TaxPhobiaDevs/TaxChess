@@ -20,6 +20,7 @@ const Review = lazy(() => import('@/pages/Review'));
 const Minigames = lazy(() => import('@/pages/minigames/Hub'));
 const Training = lazy(() => import('@/pages/minigames/Training'));
 const Run = lazy(() => import('@/pages/minigames/Run'));
+const Racer = lazy(() => import('@/pages/minigames/Racer'));
 const PuzzleStats = lazy(() => import('@/pages/minigames/Stats'));
 const Leaderboard = lazy(() => import('@/pages/minigames/Leaderboard'));
 const GuessElo = lazy(() => import('@/pages/minigames/GuessElo'));
@@ -121,6 +122,7 @@ function Shell() {
             <Route path="/minigiochi/ripasso" element={<Training key="review" mode="review" />} />
             <Route path="/minigiochi/storm" element={<Run key="storm" mode="storm" />} />
             <Route path="/minigiochi/streak" element={<Run key="streak" mode="streak" />} />
+            <Route path="/minigiochi/racer/:code?" element={<Racer />} />
             <Route path="/minigiochi/statistiche" element={<PuzzleStats />} />
             <Route path="/minigiochi/classifiche" element={<Leaderboard />} />
             <Route path="/minigiochi/indovina-elo" element={<GuessElo />} />

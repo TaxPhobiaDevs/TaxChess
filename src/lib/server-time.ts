@@ -13,7 +13,8 @@ export async function syncServerTime(): Promise<void> {
     const started = performance.now();
     const { now } = await api<{ now: number }>('time', { auth: false });
     const rtt = performance.now() - started;
-    offset = now + rtt / 2 - Date.now();
+    // A wrong answer (no API in local dev) would turn every clock into NaN.
+    if (Number.isFinite(now)) offset = now + rtt / 2 - Date.now();
   } catch {
     // Keep the previous offset; the next sync will retry.
   }
