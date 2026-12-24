@@ -65,6 +65,28 @@ const CLASSIFICATION_MAP = new Map([
   ['missedwin', 'miss'],
   ['missed_opportunity', 'miss'],
   ['blunder', 'blunder'],
+  // Italian UI labels on Chess.com
+  ['geniale', 'brilliant'],
+  ['brillante', 'brilliant'],
+  ['grande_mossa', 'great'],
+  ['grande', 'great'],
+  ['insidiosa', 'tricky'],
+  ['interessante', 'tricky'],
+  ['libro', 'book'],
+  ['forzata', 'forced'],
+  ['migliore', 'best'],
+  ['eccellente', 'excellent'],
+  ['ottima', 'excellent'],
+  ['buona', 'good'],
+  ['imprecisione', 'inaccuracy'],
+  ['errore_grave', 'blunder'],
+  ['svista', 'blunder'],
+  ['errore', 'mistake'],
+  ['occasione_mancata', 'miss'],
+  ['vittoria_mancata', 'miss'],
+  ['mossa_mancata', 'miss'],
+  ['mancata', 'miss'],
+  ['mancato', 'miss'],
 ]);
 
 function parseArgs(argv) {
@@ -736,13 +758,16 @@ async function detectBlocker(page, { includePaywall = false } = {}) {
 
 async function extractFromDom(page) {
   const raw = await page.evaluate(() => {
-    const nodes = Array.from(
-      document.querySelectorAll('[data-ply], [data-node], .node[class*="move"], wc-vertical-move-list .node'),
-    );
+    const mainline = Array.from(document.querySelectorAll('div.main-line-ply[data-node]'));
+    const nodes = mainline.length > 0
+      ? mainline
+      : Array.from(document.querySelectorAll('[data-node], [data-ply], .node[class*="move"], wc-vertical-move-list .node'))
+          .filter((el) => el.getAttribute('data-move-list-el') !== 'timestamp');
 
     const moves = [];
     let hasZeroBasedNode = false;
     for (const el of nodes) {
+      if (el.getAttribute('data-move-list-el') === 'timestamp') continue;
       const dataPly = el.getAttribute('data-ply');
       const dataNode = el.getAttribute('data-node');
       let ply = null;
@@ -773,14 +798,33 @@ async function extractFromDom(page) {
       }
 
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const figurineEl = el.querySelector('[data-figurine]');
+      const figurine = figurineEl ? (figurineEl.getAttribute('data-figurine') || '').trim().toUpperCase() : '';
       const sanMatch = text.match(/([O0]-[O0](?:-[O0])?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?)/);
-      const san = sanMatch ? sanMatch[1] : text;
+      let san = sanMatch ? sanMatch[1] : text;
+      if (figurine && /^[KQRBN]$/.test(figurine) && !san.startsWith(figurine) && !/^[O0]-/.test(san)) {
+        san = `${figurine}${san}`;
+      }
       if (!san) continue;
+
+      const annotationEl = el.querySelector('.node-annotation-icon');
+      const svgGroupIds = annotationEl
+        ? Array.from(annotationEl.querySelectorAll('svg g[id]'))
+            .map((g) => g.getAttribute('id'))
+            .filter(Boolean)
+        : [];
+      const svgId = annotationEl?.querySelector('svg[id]')?.getAttribute('id') ?? null;
 
       const iconEl = el.querySelector(
         '[class*="classification"], [data-classification], [data-glyph], [aria-label], [title]',
       );
       const semanticHints = [
+        ...svgGroupIds,
+        svgId,
+        annotationEl?.getAttribute('data-classification'),
+        annotationEl?.querySelector('[data-classification]')?.getAttribute('data-classification'),
+        annotationEl?.getAttribute('aria-label'),
+        annotationEl?.getAttribute('title'),
         iconEl?.getAttribute('data-classification'),
         iconEl?.getAttribute('aria-label'),
         iconEl?.getAttribute('title'),
@@ -789,6 +833,7 @@ async function extractFromDom(page) {
         el.getAttribute('title'),
       ].filter(Boolean);
       const classHints = [
+        annotationEl?.getAttribute('class'),
         iconEl?.getAttribute('class'),
         el.getAttribute('class'),
       ].filter(Boolean);
@@ -881,7 +926,137 @@ async function extractFromDom(page) {
     }
   }
 
-  return { moves, accuracy };
+  return { moves, accuracy, recognizedCount };
+}
+
+async function clickStartReviewIfPresent(page) {
+  return page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const target = buttons.find((btn) => {
+      if (btn.disabled) return false;
+      const rect = btn.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return false;
+      const text = (btn.textContent || btn.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      return /^(inizia revisione|start review|rivedi partita|avvia revisione|review game)$/i.test(text);
+    });
+    if (target) {
+      target.click();
+      return (target.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    return null;
+  }).catch(() => null);
+}
+
+async function revealAllMoveAnnotations(page) {
+  const clicked = await page.evaluate(() => {
+    const selectors = [
+      'button[aria-label*="Ultima mossa"]',
+      'button[aria-label*="Last Move"]',
+      'button[title*="Ultima mossa"]',
+      'button[title*="Last Move"]',
+    ];
+    for (const selector of selectors) {
+      const btn = document.querySelector(selector);
+      if (btn && !btn.disabled) {
+        btn.click();
+        return true;
+      }
+    }
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const match = buttons.find((btn) => {
+      const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
+      return /ultima mossa|last move/i.test(text);
+    });
+    if (match && !match.disabled) {
+      match.click();
+      return true;
+    }
+    return false;
+  }).catch(() => false);
+
+  if (!clicked) {
+    await page.keyboard.press('End').catch(() => {});
+  }
+  await sleep(1500);
+}
+
+async function stepThroughMoveFeedback(page, moves) {
+  const feedbackByPly = await page.evaluate(async () => {
+    const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const nodes = Array.from(document.querySelectorAll('div.main-line-ply[data-node]'));
+    const results = [];
+    let hasZero = false;
+
+    for (const el of nodes) {
+      const dataNode = el.getAttribute('data-node') || '';
+      const match = dataNode.match(/^(\d+)-(\d+)$/);
+      if (!match) continue;
+      const variation = Number.parseInt(match[1], 10);
+      const nodePly = Number.parseInt(match[2], 10);
+      if (variation !== 0 || nodePly < 0) continue;
+      if (nodePly === 0) hasZero = true;
+
+      el.click();
+      await sleepMs(130);
+
+      const coach = document.querySelector(
+        '[class*="move-feedback"], [class*="coach-comment"], [class*="speech-bubble"], [class*="bot-speech"], [class*="review-move"]',
+      );
+      const coachText = (coach?.textContent || '').replace(/\s+/g, ' ').trim();
+      const svgIds = coach
+        ? Array.from(coach.querySelectorAll('svg g[id]')).map((g) => g.getAttribute('id')).filter(Boolean)
+        : [];
+      const evalMatch = coachText.match(/([+-]\d+(?:\.\d+)?|[+-]?M\d+|#|0\.00)\b/);
+      const evalText = evalMatch ? evalMatch[1] : null;
+      const labelText = evalText ? coachText.replace(evalText, '').replace(/\s+/g, ' ').trim() : coachText;
+
+      results.push({
+        ply: nodePly,
+        labelText,
+        svgIds,
+        evalText,
+      });
+    }
+
+    if (hasZero) {
+      for (const item of results) item.ply += 1;
+    }
+    return results;
+  }).catch(() => []);
+
+  const byPly = new Map();
+  for (const entry of feedbackByPly) {
+    byPly.set(entry.ply, entry);
+  }
+
+  let updated = 0;
+  let recognized = 0;
+  for (const move of moves) {
+    const entry = byPly.get(move.ply);
+    if (entry) {
+      if (move.classification === 'unknown') {
+        const hints = [...entry.svgIds, entry.labelText].filter(Boolean);
+        for (const hint of hints) {
+          const normalized = normalizeClassification(hint);
+          if (normalized.classification !== 'unknown') {
+            move.classification = normalized.classification;
+            delete move.rawClassification;
+            updated += 1;
+            break;
+          }
+          if (!move.rawClassification && normalized.rawClassification) {
+            move.rawClassification = normalized.rawClassification;
+          }
+        }
+      }
+      if (!move.eval && entry.evalText) {
+        move.eval = entry.evalText;
+      }
+    }
+    if (move.classification !== 'unknown') recognized += 1;
+  }
+
+  return { updated, recognized };
 }
 
 function buildBlockerInstructions(blocker, profileDir) {
@@ -1115,6 +1290,8 @@ async function collectOneGame(page, game, labelsDir, profileDir, { debug = false
     const startTime = Date.now();
     let deadline = startTime + baseTimeoutMs;
     let extraction = null;
+    let startedReview = false;
+    let revealed = false;
 
     while (Date.now() < deadline) {
       const blocker = await detectBlocker(page, { includePaywall: false });
@@ -1128,10 +1305,37 @@ async function collectOneGame(page, game, labelsDir, profileDir, { debug = false
         break;
       }
 
+      if (!startedReview) {
+        const clickedLabel = await clickStartReviewIfPresent(page);
+        if (clickedLabel) {
+          startedReview = true;
+          if (debug) console.log(`[DEBUG] Clicked "${clickedLabel}"`);
+          await sleep(1500);
+          continue;
+        }
+      }
+
+      if (!revealed) {
+        const nodeCount = await page.locator('div.main-line-ply[data-node]').count().catch(() => 0);
+        if (nodeCount >= Math.min(game.uci.length, 4)) {
+          await revealAllMoveAnnotations(page);
+          revealed = true;
+        }
+      }
+
       const domResult = await extractFromDom(page);
       if (domResult && domResult.moves.length >= Math.min(game.uci.length, 4)) {
-        extraction = domResult;
-        if (domResult.moves.length >= game.uci.length) {
+        if (domResult.moves.length >= game.uci.length && domResult.recognizedCount < domResult.moves.length) {
+          const stepped = await stepThroughMoveFeedback(page, domResult.moves);
+          domResult.recognizedCount = stepped.recognized;
+          if (debug) {
+            console.log(`[DEBUG] Stepped through ${domResult.moves.length} moves: updated ${stepped.updated}, recognized ${stepped.recognized}/${domResult.moves.length}`);
+          }
+        }
+        if (!extraction || domResult.recognizedCount > (extraction.recognizedCount ?? 0)) {
+          extraction = domResult;
+        }
+        if (domResult.moves.length >= game.uci.length && domResult.recognizedCount >= game.uci.length * 0.8) {
           break;
         }
       }
