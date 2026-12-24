@@ -31,7 +31,7 @@ for (const game of games) {
   const { results }: StoredAnalysis = read(join(folder, 'analyses', id + '.json'));
   if (results.length !== uci.length + 1) throw new Error('Incomplete analysis ' + id);
   const review = reviewGame(uci, results, book, ratings);
-  // At 1500 the review losses equal the rating-free losses used for accuracy.
+  // Forced moves and the classes of the rating-free review feed the accuracy fit.
   const plain = reviewGame(uci, results, book);
   const key = group + '/' + split;
   if (!groups.has(key)) {
@@ -43,7 +43,7 @@ for (const game of games) {
     if (!Number.isFinite(accuracy[side]) || !Number.isFinite(ratings[side])) throw new Error('Missing data ' + id);
     return {
       actual: accuracy[side], current: review.accuracy[side],
-      moves: plain.losses.flatMap((loss, i) => i % 2 === parity ? [{ loss, kind: plain.classes[i] }] : []),
+      moves: plain.accuracyLosses.flatMap((loss, i) => i % 2 === parity ? [{ loss, kind: plain.classes[i] }] : []),
     };
   });
   const positions = results.slice(0, -1).flatMap(({ lines }, i) => {
