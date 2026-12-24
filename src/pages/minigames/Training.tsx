@@ -60,10 +60,11 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
     let live = true;
     (async () => {
       try {
-        const mine = profile ? await fetchMine() : null;
+        // Without the player's data (server down, tables missing) the puzzles still play, unsaved; only review needs it.
+        const mine = profile && !blind ? await fetchMine().catch((failure: unknown) => { if (mode === 'review') throw failure; return null; }) : null;
         if (!live) return;
-        if (mine) setRating(mine.rating);
-        if (mine) ratingRef.current = mine.rating;
+        const known = mine?.rating ?? profile?.ratings.puzzle;
+        if (known) { setRating(known); ratingRef.current = known; }
         if (mode === 'daily') {
           const today = await fetchDaily();
           if (!live) return;
@@ -80,7 +81,7 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
     })();
     return () => { live = false; };
     // Runs once per page and login; `next` would restart it at every puzzle.
-  }, [authLoading, profile?.user_id, mode]);
+  }, [authLoading, profile?.user_id, mode, blind]);
 
   const onFinish = useCallback((solved: boolean) => {
     if (!puzzle) return;
@@ -90,7 +91,7 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
       setRating(result.rating);
       if (result.rated) setDelta(result.delta);
       if (mode === 'daily' && solved) setDaily((current) => current && !current.triedToday ? { streak: current.streak + 1, triedToday: true } : current);
-    }).catch((failure: Error) => toast(failure.message, 'error'));
+    }).catch((failure: Error) => toast(`Risultato non salvato: ${failure.message}`, 'error'));
   }, [puzzle, profile, mode, blind, toast]);
 
   const game = usePuzzle(puzzle, onFinish, 450, blind);
