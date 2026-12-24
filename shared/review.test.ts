@@ -23,7 +23,7 @@ describe('review', () => {
     expect(review.accuracy.white).toBeLessThan(5);
   });
   it('does not punish a move that keeps the evaluation', () => {
-    const review = reviewGame(['e2e4'], [result(30, 'd2d4'), result(28)]);
+    const review = reviewGame(['e2e4'], [result(30, 'd2d4'), result(20)]);
     expect(review.classes).toEqual(['excellent']);
   });
   it('tells a missed chance from a mistake', () => {
@@ -68,8 +68,9 @@ describe('review', () => {
     expect(expectedPoints({ cp: 300 }, null)).toBeCloseTo(winPercent({ cp: 300 }), 5);
   });
   it('judges the same drop harder for a strong player', () => {
-    // White throws away +3 with one move.
-    const drop = (rating: number) => reviewGame(['f2f3'], [result(300, 'e2e4'), result(0)], {}, { white: rating }).classes[0];
+    // From +3.0 the two ratings straddle the blunder cutoff. Losing +4 crosses it for both.
+    const drop = (rating: number, cp = 300) => reviewGame(['f2f3'], [result(cp, 'e2e4'), result(0)], {}, { white: rating }).classes[0];
+    expect(drop(800, 400)).toBe('blunder');
     expect(drop(800)).toBe('mistake');
     expect(drop(2200)).toBe('blunder');
   });
@@ -87,6 +88,24 @@ describe('review', () => {
     const positions = [lines(300, 145), result(300)];
     expect(reviewGame(['e2e4'], positions).classes[0]).toBe('great');
     expect(reviewGameClassic(['e2e4'], positions).classes[0]).toBe('best');
+  });
+  it('tells a great move from a routine capture', () => {
+    const lines = (best: string, first: number, second: number): SearchResult => ({ best, lines: [{ multipv: 1, depth: 10, score: { cp: first }, pv: [] }, { multipv: 2, depth: 10, score: { cp: second }, pv: [] }] });
+    // Gap of about 11 points: enough for a quiet move, not for a capture.
+    const quiet = reviewGame(['e2e4'], [lines('e2e4', 30, -90), result(30)]);
+    expect(quiet.classes).toEqual(['great']);
+    const uci = ['e2e4', 'd7d5', 'e4d5'];
+    const capture = reviewGame(uci, [result(0), result(0), lines('e4d5', 30, -90), result(30)]);
+    expect(capture.classes[2]).toBe('best');
+  });
+  it('lets theory run past the last named position', () => {
+    const uci = ['e2e4', 'e7e5', 'g1f3', 'b8c6'];
+    const book = { 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b': 'King\'s pawn' };
+    const positions = [...uci.map(() => result(30)), result(30)];
+    expect(reviewGame(uci, positions, book).classes).toEqual(['book', 'book', 'book', 'book']);
+    // A clear loss ends it for good.
+    const slip = [result(30), result(30), result(30), result(-100), result(-100)];
+    expect(reviewGame(uci, slip, book).classes.slice(2)).not.toContain('book');
   });
   it('calls a slightly worse move that sets up a mate threat tricky', () => {
     // Qh5 threatens Qxf7#, while the engine prefers the quiet Nf3.
