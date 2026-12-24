@@ -8,21 +8,37 @@ import { fromUci, judgeMove, type Puzzle } from '@shared/puzzles';
 
 export type PuzzleStatus = 'loading' | 'playing' | 'solved' | 'failed';
 
+/** The position before the opponent's move, with the player to move: what the board shows when playing blind. */
+function beforeReply(fen: string) {
+  const fields = fen.split(' ');
+  fields[1] = fields[1] === 'w' ? 'b' : 'w';
+  fields[3] = '-';
+  return fields.join(' ');
+}
+
 /**
  * Plays one puzzle on the board: the opponent's moves come by themselves, the player's are checked as they land.
  * `onFinish` is called once, at the first wrong move or when the puzzle is solved.
+ * `blind`: the opponent's moves are only written (`heard`), the board stays on the position before them until the end.
  */
-export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => void, replyMs = 450) {
+export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => void, replyMs = 450, blind = false) {
   const { settings } = useSettings();
   const [fen, setFen] = useState(puzzle?.fen ?? new Chess().fen());
   const [step, setStep] = useState(0);
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [status, setStatus] = useState<PuzzleStatus>('loading');
   const [marks, setMarks] = useState<Mark[]>([]);
+  const [shown, setShown] = useState<string | null>(null);
+  const [heard, setHeard] = useState<string[]>([]);
   const finish = useRef(onFinish);
   finish.current = onFinish;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Pending replies and resets, dropped when the puzzle changes so they never land on the next one.
+  const timers = useRef<number[]>([]);
+  const later = useCallback((run: () => void, ms: number) => { timers.current.push(window.setTimeout(run, ms)); }, []);
+  // Puzzles expect the exact promotion, so the picker always shows (premoves would promote to a queen).
+  const puzzleSettings = useMemo(() => ({ ...settings, autoQueen: false, premoves: false }), [settings]);
 
   const play = useCallback((from: string, uci: string) => {
     const chess = new Chess(from);
@@ -33,19 +49,35 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
     return chess.fen();
   }, []);
 
+  // The opponent's move: on the board, or only in words when blind.
+  const reply = useCallback((from: string, uci: string) => {
+    const after = play(from, uci);
+    if (blind) {
+      setShown(beforeReply(from));
+      setHeard((current) => [...current, new Chess(from).move(fromUci(uci)).san]);
+      setLastMove(null);
+    }
+    return after;
+  }, [play, blind]);
+
   // A new puzzle: show its position, then the opponent's first move.
   useEffect(() => {
-    if (!puzzle) { setStatus('loading'); return; }
+    const clear = () => { timers.current.forEach((id) => window.clearTimeout(id)); timers.current = []; };
+    clear();
+    if (!puzzle) { setStatus('loading'); return clear; }
     setFen(puzzle.fen);
     setLastMove(null);
     setMarks([]);
+    setShown(null);
+    setHeard([]);
     setStep(0);
     setStatus('loading');
-    const timer = window.setTimeout(() => { play(puzzle.fen, puzzle.moves[0]); setStep(1); setStatus('playing'); }, replyMs);
-    return () => window.clearTimeout(timer);
-  }, [puzzle, play, replyMs]);
+    later(() => { reply(puzzle.fen, puzzle.moves[0]); setStep(1); setStatus('playing'); }, replyMs);
+    return clear;
+  }, [puzzle, reply, later, replyMs]);
 
   const chess = useMemo(() => new Chess(fen), [fen]);
+  const display = useMemo(() => (shown ? new Chess(shown) : chess), [shown, chess]);
   const playerColor = puzzle ? (puzzle.fen.split(' ')[1] === 'w' ? 'black' : 'white') : 'white';
   const myTurn = status === 'playing' && step % 2 === 1 && (chess.turn() === 'w') === (playerColor === 'white');
   const dests = useMemo(() => (myTurn ? legalDests(chess) : null), [chess, myTurn]);
@@ -57,14 +89,16 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
     if (verdict === 'wrong') {
       const before = fen;
       const expected = fromUci(puzzle.moves[step]);
+      setShown(null);
       play(before, uci);
       setStatus('failed');
       setMarks([{ orig: to, color: 'red' }]);
       // Back to the position before the mistake, with the right move shown.
-      window.setTimeout(() => { setFen(before); setLastMove(null); setMarks([{ orig: expected.from, dest: expected.to, color: 'green' }]); }, 600);
+      later(() => { setFen(before); setLastMove(null); setMarks([{ orig: expected.from, dest: expected.to, color: 'green' }]); }, 600);
       finish.current(false);
       return;
     }
+    setShown(null);
     const after = play(fen, uci);
     if (verdict === 'solved') {
       setStatus('solved');
@@ -73,8 +107,8 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
       return;
     }
     setStep(step + 2);
-    window.setTimeout(() => play(after, puzzle.moves[step + 1]), replyMs);
-  }, [puzzle, myTurn, step, fen, play, replyMs]);
+    later(() => reply(after, puzzle.moves[step + 1]), replyMs);
+  }, [puzzle, myTurn, step, fen, play, reply, later, replyMs]);
 
-  return { chess, lastMove, dests, onMove, status, marks, playerColor: playerColor as 'white' | 'black', settings };
+  return { chess: display, heard, lastMove, dests, onMove, status, marks, playerColor: playerColor as 'white' | 'black', settings: puzzleSettings };
 }

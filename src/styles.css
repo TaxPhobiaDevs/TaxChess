@@ -438,6 +438,37 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .leaderboard .row-main { display: flex; align-items: center; gap: 10px; font-weight: 800; }
 .leaderboard .rank { width: 28px; text-align: center; font-weight: 900; color: var(--muted); }
 .leaderboard .row.me { background: var(--row); }
+/* Minigiochi: indovina */
+.guess .side-foot { display: grid; gap: 14px; }
+.guess-answer dd small { color: var(--muted); font-weight: 700; }
+.guess-answer { grid-template-columns: 1fr 1fr; animation: pop-in 0.3s var(--ease); }
+.guess-total { font-size: 18px; font-weight: 800; } .guess-total b { color: var(--yellow); font-size: 24px; }
+.guess-rounds { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; }
+.guess-rounds li { display: grid; justify-items: center; min-width: 44px; padding: 5px 6px; border-radius: 10px; background: color-mix(in srgb, var(--green) calc(var(--p) * 28%), var(--well)); }
+.guess-rounds span { font-size: 11px; font-weight: 800; color: var(--muted); }
+.guess-rounds b { font-size: 15px; }
+.guess-line { display: flex; flex-wrap: wrap; gap: 4px 8px; font-weight: 800; }
+.guess-line i { font-style: normal; color: var(--muted); margin-right: 4px; }
+.guess-choice { justify-content: flex-start; min-height: 52px; white-space: normal; text-align: left; }
+.guess-choice[aria-disabled='true'] { cursor: default; }
+.guess-choice.is-right { box-shadow: inset 0 0 0 3px var(--green); }
+.guess-choice.is-wrong { box-shadow: inset 0 0 0 3px var(--red); }
+.guess-choice.is-right svg { color: var(--green); } .guess-choice.is-wrong svg { color: var(--red); }
+.guess-marks { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; }
+.guess-marks li { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; animation: pop-in 0.25s var(--ease); }
+.guess-marks .is-right { background: rgb(127 207 122 / 0.2); color: var(--green); }
+.guess-marks .is-wrong { background: rgb(255 125 110 / 0.2); color: var(--red); }
+.guess-text { font-weight: 700; text-wrap: pretty; }
+.blind-move { font-size: 18px; } .blind-move b { color: var(--yellow); }
+.chessle-grid { display: grid; gap: 6px; list-style: none; }
+.chessle-row { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+.chessle-cell { display: grid; place-items: center; min-height: 40px; padding: 2px; border-radius: 8px; background: var(--well); font-size: 13px; font-weight: 800; overflow: hidden; animation: pop-in 0.25s var(--ease); }
+.chessle-row.is-current .chessle-cell { box-shadow: inset 0 0 0 1px var(--line); animation: none; }
+.chessle-cell.hint-right { background: #4f8f4a; color: #fff; }
+.chessle-cell.hint-present { background: #b9962a; color: #1a1400; }
+.chessle-cell.hint-absent { background: #3a3a3a; color: #d0d0d0; }
+.chessle-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.chessle-legend .chessle-cell { min-height: 16px; width: 16px; padding: 0; border-radius: 4px; animation: none; }
 .leaderboard b { font-size: 18px; font-weight: 900; }
 .summary .graph { height: 64px; }
 .review-line { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; align-items: center; gap: 8px; text-align: center; font-size: 15px; font-weight: 800; }
