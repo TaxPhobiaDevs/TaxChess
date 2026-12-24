@@ -1,6 +1,5 @@
 // Applies new SQL files from supabase/migrations to the production database during the Vercel build,
-// so the database is updated before the new code goes live. Needs DATABASE_URL (Supabase session pooler)
-// and DATABASE_CA (the Supabase CA certificate, public).
+// so the database is updated before the new code goes live. Needs DATABASE_URL (Supabase session pooler).
 import { readdirSync, readFileSync } from 'node:fs';
 import postgres from 'postgres';
 
@@ -17,13 +16,9 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-if (!process.env.DATABASE_CA) {
-  console.error('migrate: DATABASE_CA is missing (Supabase > Database settings > SSL certificate, the PEM text), stopping the build');
-  process.exit(1);
-}
-
 // Verified TLS: the URL carries the database password, it must never travel in clear or to an impostor.
-const ssl = { ca: process.env.DATABASE_CA.replace(/\\n/g, '\n'), rejectUnauthorized: true };
+// Supabase Root 2021 CA (public, sha256 80:70:25:AD...CA:FA, expires 2031-04-26).
+const ssl = { ca: readFileSync(new URL('supabase-root-2021.pem', import.meta.url), 'utf8'), rejectUnauthorized: true };
 const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
 let sql;
 try {
