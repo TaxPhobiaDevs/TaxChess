@@ -121,12 +121,12 @@ function isSacrifice(after: Chess, move: Move, min = SACRIFICE): boolean {
  * and a blunder. These and the constants below are fitted to Chess.com's Game Review of elite games analysed with our
  * engine (scripts/calibration/compare-labels.ts), so they differ from Chess.com's published 2, 5, 10 and 20.
  */
-const GOOD = 1.8;
-const INACCURACY = 3.6;
-const MISTAKE = 6;
+const GOOD = 1.4;
+const INACCURACY = 4;
+const MISTAKE = 7.5;
 const BLUNDER = 24;
-/** A move this close to the engine's choice is as good as it. */
-const SAME_AS_BEST = 0.2;
+/** A move with no expected-point loss against the engine's choice is as good as it. */
+const SAME_AS_BEST = 0;
 /** From this loss the opponent's previous move left something to punish. */
 const PUNISHABLE = 5;
 /** A great move: this far ahead of the second best one. Captures are easier to find, so they need more. */
@@ -143,9 +143,7 @@ const MISS_FLOOR = 30;
 /** Most a sound sacrifice may give up against the engine's choice. */
 const BRILLIANT_LOSS = 3;
 /** Above this the game is already decided, so a sacrifice is not special. */
-const DECIDED = 93;
-/** Non-best sacrifices must still clearly stand out from the alternative. */
-const BRILLIANT_NONBEST_GAP = 0.5;
+const DECIDED = 89;
 /** Theory runs on past the last named position: up to this many plies, while each loses less than BOOK_LOSS. */
 const BOOK_PLIES = 6;
 const BOOK_LOSS = 4;
@@ -320,7 +318,7 @@ export function reviewGame(uci: string[], results: SearchResult[], book: Opening
     if (forced) value = 'forced';
     // The book also holds famous traps: losing to one is still a blunder.
     else if ((inBook && loss < BLUNDER) || stillTheory) value = 'book';
-    else if ((isBest || (loss < BRILLIANT_LOSS && gap >= BRILLIANT_NONBEST_GAP)) && !move.promotion && after >= IN_PLAY && alternative < DECIDED && isSacrifice(chess, move, sacrificeMin)) value = 'brilliant';
+    else if (loss < BRILLIANT_LOSS && !move.promotion && after >= IN_PLAY && alternative < DECIDED && isSacrifice(chess, move, sacrificeMin)) value = 'brilliant';
     else if (isBest && !mates && !recaptures && !freePiece && critical) value = 'great';
     else if (isBest || loss <= SAME_AS_BEST) value = 'best';
     // The chance the opponent's slip (or a mate) handed over went unused, without falling into a bad position.
