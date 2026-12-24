@@ -124,7 +124,9 @@ export default function Run({ mode }: { mode: RunMode }) {
               <p className="muted tnum">Combo {storm.combo} · errori {storm.errors}</p>
             </>
           )}
-          {phase === 'running' && !puzzle && <Spinner />}
+          {phase === 'running' && (puzzle ? (
+            <p className="puzzle-state"><span className={`turn-dot ${game.playerColor}`} />Muove {game.playerColor === 'white' ? 'il Bianco' : 'il Nero'}</p>
+          ) : <Spinner />)}
           {phase === 'over' && (
             <p className="puzzle-state good">{newRecord ? 'Nuovo record!' : 'Fine della partita'}
               {mode === 'storm' && <span className="muted tnum"> · combo migliore {storm.best}</span>}

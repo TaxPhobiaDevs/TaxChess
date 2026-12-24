@@ -132,7 +132,7 @@ export default function Training({ mode }: { mode: AttemptMode }) {
         </div>
         <div className="side-foot">
           {!session && !authLoading && (
-            <button type="button" className="btn btn-block" onClick={() => void signIn()}><IconLogin size={20} />Accedi per salvare rating e progressi</button>
+            <button type="button" className="btn btn-block" onClick={() => void signIn()}><IconLogin size={20} />Accedi per salvare i progressi</button>
           )}
           {mode === 'daily' ? (
             <Link className={`btn btn-lg btn-block${finished ? ' btn-primary' : ''}`} to="/minigiochi/puzzle">Altri puzzle<IconNext size={22} /></Link>
