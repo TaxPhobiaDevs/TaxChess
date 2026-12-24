@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && tsc -p tsconfig.api.json && vite build",
+    "build": "node scripts/migrate.mjs && tsc --noEmit && tsc -p tsconfig.api.json && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "postinstall": "patch-package"
@@ -32,6 +32,7 @@
     "@vercel/node": "^42.0.0",
     "@vitejs/plugin-react": "^5.2.0",
     "patch-package": "^8.0.1",
+    "postgres": "^3.4.11",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^5.1.2",
