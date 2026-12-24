@@ -11,7 +11,7 @@ import { supabase } from '@/lib/supabase';
 import { Avatar, Spinner, useToast } from '@/ui/common';
 import { IconCopy, IconPlay, IconRestart, IconUsers } from '@/ui/icons';
 import { runBand, toPuzzle, type Puzzle } from '@shared/puzzles';
-import { COUNTDOWN_MS, currentRace, raceHost, racePhase, racePick, RACE_MS, standings, type Racer } from '@shared/racer';
+import { COUNTDOWN_MS, currentRace, raceHost, racePhase, racePick, RACE_MS, standings, toRacer, type Racer } from '@shared/racer';
 import { loadBand } from './data';
 import { usePuzzle } from './usePuzzle';
 
@@ -43,19 +43,6 @@ export default function RacerPage() {
 
 type Shared = Omit<Racer, 'key'>;
 
-// Presence comes from other browsers: keep only well-formed values, and no start far in the future that would freeze the room.
-function toRacer(key: string, meta: Partial<Shared>): Racer {
-  const start = meta.start;
-  const fair = start && typeof start.seed === 'string' && Number.isFinite(start.at) && start.at < serverNow() + COUNTDOWN_MS * 2;
-  return {
-    key,
-    name: String(meta.name ?? 'Ospite').slice(0, 24),
-    score: Math.max(0, Math.min(999, Math.floor(Number(meta.score) || 0))),
-    joinedAt: Number(meta.joinedAt) || 0,
-    start: fair ? { seed: start.seed.slice(0, 16), at: start.at } : null,
-  };
-}
-
 // shortcut: scores live only in the room (Supabase presence) and come from each browser; add server-run races if they ever get saved or ranked.
 function useRoom(code: string, name: string) {
   const [key] = useState(() => crypto.randomUUID());
@@ -72,7 +59,7 @@ function useRoom(code: string, name: string) {
   useEffect(() => {
     const room = supabase.channel(`racer:${code}`, { config: { presence: { key } } });
     room.on('presence', { event: 'sync' }, () => {
-      setRacers(Object.entries(room.presenceState<Shared>()).map(([id, metas]) => toRacer(id, metas[0])));
+      setRacers(Object.entries(room.presenceState<Shared>()).map(([id, metas]) => toRacer(id, metas[0] as Record<string, unknown>, serverNow())));
     }).subscribe((state) => {
       if (state === 'SUBSCRIBED') { setStatus('open'); void room.track(mine.current); }
       else if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') setStatus('error');
@@ -128,10 +115,16 @@ function Race({ code }: { code: string }) {
     // Only the seed marks a new race; `race` is a new object at every presence sync.
   }, [seed]);
 
+  // Also covers a "Nuova gara" seen late (straight from one race to the next): the cleared puzzle triggers the load.
+  const waiting = puzzle === null;
   useEffect(() => {
-    if (phase === 'racing' && seed && !puzzle) void load(seed);
-    if (phase === 'over') void play('end', settings);
-  }, [phase, seed]);
+    if (phase === 'racing' && seed && waiting) void load(seed);
+  }, [phase, seed, waiting]);
+  const raced = useRef(false);
+  useEffect(() => {
+    if (phase === 'racing') raced.current = true;
+    if (phase === 'over' && raced.current) { raced.current = false; void play('end', settings); }
+  }, [phase]);
 
   const onFinish = useCallback((solved: boolean) => {
     const current = room.mine.current.start?.seed;

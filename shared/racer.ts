@@ -31,3 +31,18 @@ export function racePhase(race: RaceStart | null, now: number): RacePhase {
 export const standings = (racers: Racer[], race: RaceStart | null) =>
   racers.map((racer) => ({ ...racer, score: race && racer.start?.seed === race.seed ? racer.score : 0 }))
     .sort((a, b) => b.score - a.score || a.joinedAt - b.joinedAt);
+
+// Presence comes from other browsers: keep only well-formed values, and no start far in the future that would freeze the room.
+export function toRacer(key: string, meta: Record<string, unknown>, now: number): Racer {
+  const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  const start = meta.start as Record<string, unknown> | null | undefined;
+  const at = num(start?.at);
+  return {
+    key,
+    name: typeof meta.name === 'string' && meta.name.trim() ? meta.name.slice(0, 24) : 'Ospite',
+    score: Math.max(0, Math.min(999, Math.floor(num(meta.score)))),
+    // A missing join time sorts last, so it cannot take over as host.
+    joinedAt: num(meta.joinedAt) || Number.MAX_SAFE_INTEGER,
+    start: start && typeof start.seed === 'string' && at > 0 && at < now + COUNTDOWN_MS * 2 ? { seed: start.seed.slice(0, 16), at } : null,
+  };
+}

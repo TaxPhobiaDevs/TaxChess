@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentRace, racePhase, racePick, raceHost, RACE_MS, standings, type Racer } from './racer';
+import { currentRace, racePhase, racePick, raceHost, RACE_MS, standings, toRacer, type Racer } from './racer';
 
 const racer = (key: string, joinedAt: number, score = 0, start: Racer['start'] = null): Racer => ({ key, name: key, score, joinedAt, start });
 
@@ -31,5 +31,13 @@ describe('racer', () => {
     const race = { seed: 'now', at: 0 };
     const rows = standings([racer('a', 1, 9, { seed: 'before', at: -5 }), racer('b', 2, 3, race), racer('c', 0, 3, race)], race);
     expect(rows.map((row) => [row.key, row.score])).toEqual([['c', 3], ['b', 3], ['a', 0]]);
+  });
+
+  it('keeps hostile presence from breaking the room', () => {
+    const hostile = { toString: 1, valueOf: 1 } as unknown;
+    const racer = toRacer('x', { name: hostile, score: hostile, joinedAt: hostile, start: { seed: hostile, at: hostile } }, 1000);
+    expect(racer).toEqual({ key: 'x', name: 'Ospite', score: 0, joinedAt: Number.MAX_SAFE_INTEGER, start: null });
+    expect(toRacer('y', { name: 'Ada', score: 3.7, joinedAt: 5, start: { seed: 'abc', at: 999_999 } }, 1000).start).toBeNull();
+    expect(toRacer('y', { name: 'Ada', score: 3.7, joinedAt: 5, start: { seed: 'abc', at: 2000 } }, 1000)).toMatchObject({ score: 3, start: { seed: 'abc', at: 2000 } });
   });
 });
