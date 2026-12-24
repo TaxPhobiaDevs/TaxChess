@@ -23,6 +23,11 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
   finish.current = onFinish;
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Pending replies and resets, dropped when the puzzle changes so they never land on the next one.
+  const timers = useRef<number[]>([]);
+  const later = useCallback((run: () => void, ms: number) => { timers.current.push(window.setTimeout(run, ms)); }, []);
+  // Puzzles expect the exact promotion, so the promotion picker always shows.
+  const puzzleSettings = useMemo(() => ({ ...settings, autoQueen: false }), [settings]);
 
   const play = useCallback((from: string, uci: string) => {
     const chess = new Chess(from);
@@ -35,15 +40,17 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
 
   // A new puzzle: show its position, then the opponent's first move.
   useEffect(() => {
-    if (!puzzle) { setStatus('loading'); return; }
+    const clear = () => { timers.current.forEach((id) => window.clearTimeout(id)); timers.current = []; };
+    clear();
+    if (!puzzle) { setStatus('loading'); return clear; }
     setFen(puzzle.fen);
     setLastMove(null);
     setMarks([]);
     setStep(0);
     setStatus('loading');
-    const timer = window.setTimeout(() => { play(puzzle.fen, puzzle.moves[0]); setStep(1); setStatus('playing'); }, replyMs);
-    return () => window.clearTimeout(timer);
-  }, [puzzle, play, replyMs]);
+    later(() => { play(puzzle.fen, puzzle.moves[0]); setStep(1); setStatus('playing'); }, replyMs);
+    return clear;
+  }, [puzzle, play, later, replyMs]);
 
   const chess = useMemo(() => new Chess(fen), [fen]);
   const playerColor = puzzle ? (puzzle.fen.split(' ')[1] === 'w' ? 'black' : 'white') : 'white';
@@ -61,7 +68,7 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
       setStatus('failed');
       setMarks([{ orig: to, color: 'red' }]);
       // Back to the position before the mistake, with the right move shown.
-      window.setTimeout(() => { setFen(before); setLastMove(null); setMarks([{ orig: expected.from, dest: expected.to, color: 'green' }]); }, 600);
+      later(() => { setFen(before); setLastMove(null); setMarks([{ orig: expected.from, dest: expected.to, color: 'green' }]); }, 600);
       finish.current(false);
       return;
     }
@@ -73,8 +80,8 @@ export function usePuzzle(puzzle: Puzzle | null, onFinish: (solved: boolean) => 
       return;
     }
     setStep(step + 2);
-    window.setTimeout(() => play(after, puzzle.moves[step + 1]), replyMs);
-  }, [puzzle, myTurn, step, fen, play, replyMs]);
+    later(() => play(after, puzzle.moves[step + 1]), replyMs);
+  }, [puzzle, myTurn, step, fen, play, later, replyMs]);
 
-  return { chess, lastMove, dests, onMove, status, marks, playerColor: playerColor as 'white' | 'black', settings };
+  return { chess, lastMove, dests, onMove, status, marks, playerColor: playerColor as 'white' | 'black', settings: puzzleSettings };
 }

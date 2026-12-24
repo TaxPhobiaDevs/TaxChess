@@ -90,7 +90,7 @@ const runBody = z.object({ mode: z.enum(['storm', 'streak']), score: z.number().
 // shortcut: the score comes from the client, only capped and rate limited; move to server-run sessions if the leaderboards get forged.
 async function saveRun(me: Profile, body: z.infer<typeof runBody>) {
   if (body.score > MAX_SCORE[body.mode]) throw new HttpError(400, 'Punteggio non valido.', 'invalid_score');
-  if (await recentCount('chess_puzzle_runs', me.user_id, 3600, { mode: body.mode }) >= 30) throw new HttpError(429, 'Troppe partite in poco tempo, riprova più tardi.', 'rate_limited');
+  if (await recentCount('chess_puzzle_runs', me.user_id, 3600, { mode: body.mode }) >= 120) throw new HttpError(429, 'Troppe partite in poco tempo, riprova più tardi.', 'rate_limited');
   const inserted = await db().from('chess_puzzle_runs').insert({ user_id: me.user_id, mode: body.mode, score: body.score });
   if (inserted.error) throw inserted.error;
   return { ok: true };
@@ -98,10 +98,15 @@ async function saveRun(me: Profile, body: z.infer<typeof runBody>) {
 
 async function myPuzzles(me: Profile) {
   // shortcut: statistics cover the newest 3000 attempts, enough for years of daily use; move to SQL if players go far beyond.
-  const attempts = await db().from('chess_puzzle_attempts').select('puzzle_id, rating, themes, solved, mode, created_at')
-    .eq('user_id', me.user_id).order('created_at', { ascending: false }).limit(3000);
-  if (attempts.error) throw attempts.error;
-  const rows = attempts.data as AttemptRow[];
+  // Pages of 1000, the most Supabase returns in one response.
+  const rows: AttemptRow[] = [];
+  for (let from = 0; from < 3000; from += 1000) {
+    const page = await db().from('chess_puzzle_attempts').select('puzzle_id, rating, themes, solved, mode, created_at')
+      .eq('user_id', me.user_id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 999);
+    if (page.error) throw page.error;
+    rows.push(...(page.data as AttemptRow[]));
+    if (page.data.length < 1000) break;
+  }
   const records = await Promise.all((['storm', 'streak'] as const).map(async (mode) => {
     const best = await db().from('chess_puzzle_runs').select('score').eq('user_id', me.user_id).eq('mode', mode).order('score', { ascending: false }).limit(1);
     if (best.error) throw best.error;

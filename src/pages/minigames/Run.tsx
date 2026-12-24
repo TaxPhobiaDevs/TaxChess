@@ -38,6 +38,9 @@ export default function Run({ mode }: { mode: RunMode }) {
   const step = useRef(0);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const scoreRef = useRef(0);
+  scoreRef.current = storm.score;
+  const finishRef = useRef<(score: number) => void>(() => undefined);
 
   useEffect(() => {
     if (!profile) return;
@@ -51,7 +54,8 @@ export default function Run({ mode }: { mode: RunMode }) {
       if (phaseRef.current === 'running') setPuzzle(next);
     } catch (failure) {
       toast(failure instanceof Error ? failure.message : 'Puzzle non disponibili.', 'error');
-      setPhase('over');
+      // The run ends here, but its score still counts.
+      if (phaseRef.current === 'running') finishRef.current(scoreRef.current);
     }
   }, [mode, toast]);
 
@@ -74,6 +78,7 @@ export default function Run({ mode }: { mode: RunMode }) {
     if (record === null || capped > record) { setNewRecord(true); setRecord(capped); }
     saveRun(mode, capped).catch((failure: Error) => toast(failure.message, 'error'));
   }, [profile, mode, record, toast, settings]);
+  finishRef.current = finish;
 
   const onFinish = useCallback((solved: boolean) => {
     if (!puzzle || phaseRef.current !== 'running') return;
@@ -88,7 +93,7 @@ export default function Run({ mode }: { mode: RunMode }) {
     window.setTimeout(() => { if (phaseRef.current === 'running') void load(); }, solved ? 250 : 700);
   }, [puzzle, mode, finish, load]);
 
-  const game = usePuzzle(phase === 'running' ? puzzle : null, onFinish, mode === 'storm' ? 250 : 450);
+  const game = usePuzzle(phase === 'ready' ? null : puzzle, onFinish, mode === 'storm' ? 250 : 450);
 
   // Storm clock: ends the run when time is up.
   useTick(200, phase === 'running' && mode === 'storm');

@@ -33,9 +33,16 @@ export default function Training({ mode }: { mode: AttemptMode }) {
     try {
       if (mode === 'review') {
         if (!list) return;
-        const [first, ...rest] = list;
+        // Skips ids no longer in the puzzle files (after a rebuild).
+        let rest = list;
+        let found: Puzzle | null = null;
+        while (!found && rest.length) {
+          const [first, ...others] = rest;
+          rest = others;
+          found = await puzzleById(first.id, first.rating);
+        }
         setQueue(rest);
-        setPuzzle(first ? await puzzleById(first.id, first.rating) : null);
+        setPuzzle(found);
       } else {
         setPuzzle(await pickPuzzle(ratingRef.current.rating + (mode === 'hard' ? HARD_OFFSET : Math.round((Math.random() - 0.5) * 200))));
       }

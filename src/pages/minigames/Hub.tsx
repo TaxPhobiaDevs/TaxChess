@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useEffect, useRef, type ComponentType } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
@@ -21,7 +21,11 @@ const MODES: Mode[] = [
 
 export default function Hub() {
   useDocumentTitle('Minigiochi · TaxChess');
-  const { profile } = useAuth();
+  const { profile, loading, refreshProfile } = useAuth();
+  // The puzzle rating changes while playing; the profile in memory is from page load.
+  const refresh = useRef(refreshProfile);
+  refresh.current = refreshProfile;
+  useEffect(() => { if (!loading) void refresh.current(); }, [loading]);
   const rating = profile ? displayRating(profile.ratings.puzzle ?? INITIAL_RATING) : null;
   return (
     <div className="page minigames">

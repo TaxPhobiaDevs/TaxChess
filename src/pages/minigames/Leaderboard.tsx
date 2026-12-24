@@ -6,7 +6,7 @@ import { Avatar, Spinner } from '@/ui/common';
 import { fetchLeaderboard, type Board, type LeaderRow, type Period } from './data';
 
 const BOARDS: Array<[Board, string]> = [['storm', 'Storm'], ['streak', 'Streak'], ['rating', 'Rating']];
-const PERIODS: Array<[Period, string]> = [['day', 'Oggi'], ['week', 'Settimana'], ['all', 'Sempre']];
+const PERIODS: Array<[Period, string]> = [['day', '24 ore'], ['week', 'Settimana'], ['all', 'Sempre']];
 
 export default function Leaderboard() {
   useDocumentTitle('Classifiche puzzle · TaxChess');
