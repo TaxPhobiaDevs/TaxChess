@@ -10,12 +10,15 @@ import { displayRating, INITIAL_RATING, type Rating } from '@shared/glicko';
 import { themeName, type AttemptMode, type Puzzle } from '@shared/puzzles';
 import { fetchDaily, fetchMine, markSeen, pickPuzzle, puzzleById, saveAttempt } from './data';
 import { usePuzzle } from './usePuzzle';
+import { MoveText } from '@/chess/MoveList';
 
 const TITLES: Record<AttemptMode, string> = { puzzle: 'Puzzle', hard: 'Puzzle difficili', daily: 'Puzzle del giorno', review: 'Ripasso errori' };
 const HARD_OFFSET = 300;
 
-export default function Training({ mode }: { mode: AttemptMode }) {
-  useDocumentTitle(`${TITLES[mode]} · TaxChess`);
+/** `blind`: unrated puzzles where the opponent's moves are only written, see usePuzzle. */
+export default function Training({ mode, blind = false }: { mode: AttemptMode; blind?: boolean }) {
+  const title = blind ? 'Tattica alla cieca' : TITLES[mode];
+  useDocumentTitle(`${title} · TaxChess`);
   const { profile, session, signIn, loading: authLoading } = useAuth();
   const toast = useToast();
   const [rating, setRating] = useState<Rating>(profile?.ratings.puzzle ?? INITIAL_RATING);
@@ -82,15 +85,15 @@ export default function Training({ mode }: { mode: AttemptMode }) {
   const onFinish = useCallback((solved: boolean) => {
     if (!puzzle) return;
     markSeen(puzzle.id);
-    if (!profile) return;
+    if (!profile || blind) return;
     saveAttempt(puzzle, mode, solved).then((result) => {
       setRating(result.rating);
       if (result.rated) setDelta(result.delta);
       if (mode === 'daily' && solved) setDaily((current) => current && !current.triedToday ? { streak: current.streak + 1, triedToday: true } : current);
     }).catch((failure: Error) => toast(failure.message, 'error'));
-  }, [puzzle, profile, mode, toast]);
+  }, [puzzle, profile, mode, blind, toast]);
 
-  const game = usePuzzle(puzzle, onFinish);
+  const game = usePuzzle(puzzle, onFinish, 450, blind);
   const shown = displayRating(rating);
 
   if (mode === 'review' && !authLoading && !session) return <LoginNeeded onSignIn={signIn} />;
@@ -111,8 +114,8 @@ export default function Training({ mode }: { mode: AttemptMode }) {
       </section>
       <aside className="side">
         <div className="side-head puzzle-head">
-          <h1>{TITLES[mode]}</h1>
-          {profile && mode !== 'review' && (
+          <h1>{title}</h1>
+          {profile && mode !== 'review' && !blind && (
             <span className="tnum puzzle-rating">{shown.value}{shown.provisional ? '?' : ''}
               {delta !== null && <b className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? `+${delta}` : delta}</b>}
             </span>
@@ -132,13 +135,16 @@ export default function Training({ mode }: { mode: AttemptMode }) {
               {puzzle.themes.length > 0 && <div><dt>Temi</dt><dd>{puzzle.themes.slice(0, 4).map(themeName).join(', ')}</dd></div>}
             </dl>
           )}
+          {blind && game.heard.length > 0 && (
+            <p className="guess-text blind-move">{game.status === 'playing' ? 'L\'avversario ha giocato' : 'L\'avversario aveva giocato'} <b><MoveText san={game.heard[game.heard.length - 1]} /></b>{game.status === 'playing' && ': la scacchiera non lo mostra'}</p>
+          )}
           {mode === 'daily' && daily && (
             <p className="puzzle-note"><IconStar size={18} />Serie giornaliera: <b className="tnum">{daily.streak}</b> {daily.streak === 1 ? 'giorno' : 'giorni'}</p>
           )}
           {mode === 'review' && queue && <p className="puzzle-note muted">Ancora da ripassare: <b className="tnum">{queue.length}</b></p>}
         </div>
         <div className="side-foot">
-          {!session && !authLoading && (
+          {!session && !authLoading && !blind && (
             <button type="button" className="btn btn-block" onClick={() => void signIn()}><IconLogin size={20} />Accedi per salvare i progressi</button>
           )}
           {mode === 'daily' ? (
