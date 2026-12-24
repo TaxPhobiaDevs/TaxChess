@@ -5,7 +5,7 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { Avatar, Spinner } from '@/ui/common';
 import { fetchLeaderboard, type Board, type LeaderRow, type Period } from './data';
 
-const BOARDS: Array<[Board, string]> = [['storm', 'Storm'], ['streak', 'Streak'], ['rating', 'Rating']];
+const BOARDS: Array<[Board, string]> = [['storm', 'Storm'], ['streak', 'Streak']];
 const PERIODS: Array<[Period, string]> = [['day', '24 ore'], ['week', 'Settimana'], ['all', 'Sempre']];
 
 export default function Leaderboard() {
@@ -15,6 +15,7 @@ export default function Leaderboard() {
   const [period, setPeriod] = useState<Period>('week');
   const [rows, setRows] = useState<LeaderRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -22,7 +23,7 @@ export default function Leaderboard() {
     setError(null);
     fetchLeaderboard(board, period).then((data) => live && setRows(data.rows)).catch((failure: Error) => live && setError(failure.message));
     return () => { live = false; };
-  }, [board, period]);
+  }, [board, period, retry]);
 
   return (
     <div className="page minigames">
@@ -32,22 +33,20 @@ export default function Leaderboard() {
           <button key={value} type="button" role="tab" aria-selected={board === value} onClick={() => setBoard(value)}>{label}</button>
         ))}
       </div>
-      {board !== 'rating' && (
-        <div className="seg" role="group" aria-label="Periodo">
+      <div className="seg" role="group" aria-label="Periodo">
           {PERIODS.map(([value, label]) => (
             <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>
           ))}
-        </div>
-      )}
-      {error ? <p className="empty">{error}</p> : !rows ? <div className="empty"><Spinner /></div> : rows.length === 0 ? (
-        <p className="empty muted">Ancora nessuno in classifica. <Link to={`/minigiochi/${board === 'rating' ? 'puzzle' : board}`}>Sii il primo</Link>.</p>
+      </div>
+      {error ? <p className="empty">{error} <button type="button" className="btn" onClick={() => setRetry((value) => value + 1)}>Riprova</button></p> : !rows ? <div className="empty"><Spinner /></div> : rows.length === 0 ? (
+        <p className="empty muted">Ancora nessuno in classifica. <Link to={`/minigiochi/${board}`}>Sii il primo</Link>.</p>
       ) : (
         <ol className="list leaderboard">
           {rows.map((row, index) => (
             <li key={row.user_id} className={`row${row.user_id === profile?.user_id ? ' me' : ''}`}>
               <span className="rank tnum">{index + 1}</span>
               <Link to={`/u/${row.user_id}`} className="row-main"><Avatar url={row.avatar_url} name={row.username} size={32} /><span>{row.username}</span></Link>
-              <b className="tnum">{board === 'rating' ? Math.round(row.rating ?? 0) : row.score}</b>
+              <b className="tnum">{row.score}</b>
             </li>
           ))}
         </ol>

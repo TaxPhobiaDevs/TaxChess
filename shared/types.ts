@@ -7,12 +7,14 @@ export interface Profile {
   discord_id: string;
   username: string;
   avatar_url: string | null;
-  // Game ratings by category, plus the puzzle rating under 'puzzle'.
-  ratings: Partial<Record<Category | 'puzzle', Rating>>;
+  // The linked Chess.com account's ratings by category, empty when none is linked: the site keeps no rating of its own.
+  ratings: Partial<Record<Category, Rating>>;
+  chesscom_username: string | null;
+  chesscom_checked_at: string | null;
   created_at: string;
 }
 
-export type PublicProfile = Pick<Profile, 'user_id' | 'username' | 'avatar_url' | 'ratings'>;
+export type PublicProfile = Pick<Profile, 'user_id' | 'username' | 'avatar_url' | 'ratings'> & Partial<Pick<Profile, 'chesscom_username'>>;
 
 export type GameStatus = 'active' | 'finished' | 'aborted';
 

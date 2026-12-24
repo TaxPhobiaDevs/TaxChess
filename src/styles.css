@@ -366,7 +366,6 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .end-card h2 { font-weight: 900; font-size: 36px; letter-spacing: -0.03em; line-height: 1.05; margin-top: 6px; animation: rise 0.6s 0.15s var(--ease) both; }
 .end-card.win h2 { color: var(--yellow); }
 .end-card p { color: var(--muted); animation: rise 0.6s 0.25s var(--ease) both; }
-.end-delta { font-size: 30px; font-weight: 900; line-height: 1.1; animation: rise 0.6s 0.35s var(--ease) both; }
 .end-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; width: 100%; margin-top: 6px; animation: rise 0.6s 0.45s var(--ease) both; }
 .end-actions .btn-primary, .end-actions > :only-child { grid-column: 1 / -1; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
@@ -533,6 +532,14 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgb(255 6
 .switch-row + .switch-row { border-top: 1px solid var(--line); }
 .switch-row > div:first-child { min-width: 0; }
 .settings-row { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: var(--gap); }
+.chesscom-panel { margin-bottom: var(--gap); display: grid; gap: 12px; }
+.chesscom-panel h2 { margin-bottom: 0; }
+.chesscom-steps { display: grid; gap: 10px; padding-left: 1.3em; }
+.chesscom-code { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.chesscom-code code { background: var(--well); padding: 8px 12px; border-radius: 10px; font-weight: 800; letter-spacing: 0.02em; user-select: all; }
+.chesscom-linked { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.chesscom-ratings { display: flex; gap: 20px; }
+.chesscom-ratings dd { font-weight: 900; font-size: 20px; }
 .sound-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; overflow: hidden; }
 .sound-panel .stroller { margin-top: auto; }
 .sound-packs { display: grid; gap: 12px; margin-block: 10px 8px; }

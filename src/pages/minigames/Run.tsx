@@ -7,8 +7,8 @@ import { useDocumentTitle, useTick } from '@/lib/hooks';
 import { play } from '@/lib/sound';
 import { Spinner, useToast } from '@/ui/common';
 import { IconBlitz, IconCup, IconPlay, IconRestart, IconStopwatch } from '@/ui/icons';
-import { MAX_SCORE, runBand, startStorm, stormAnswer, STORM_MS, type Puzzle, type RunMode, type StormState } from '@shared/puzzles';
-import { fetchMine, markSeen, pickPuzzle, saveRun } from './data';
+import { bandOf, MAX_SCORE, runBand, startStorm, stormAnswer, STORM_MS, type Puzzle, type RunMode, type StormState } from '@shared/puzzles';
+import { fetchMine, loadBand, markSeen, pickPuzzle, saveRun } from './data';
 import { usePuzzle } from './usePuzzle';
 
 const INFO: Record<RunMode, { title: string; rules: string }> = {
@@ -41,6 +41,9 @@ export default function Run({ mode }: { mode: RunMode }) {
   const scoreRef = useRef(0);
   scoreRef.current = storm.score;
   const finishRef = useRef<(score: number) => void>(() => undefined);
+
+  // The first puzzles download while the rules are read, so Start begins at once.
+  useEffect(() => { loadBand(bandOf(runBand(mode, 0))).catch(() => undefined); }, [mode]);
 
   useEffect(() => {
     if (!profile) return;
@@ -78,7 +81,7 @@ export default function Run({ mode }: { mode: RunMode }) {
     if (!profile || score === 0) return;
     const capped = Math.min(score, MAX_SCORE[mode]);
     if (record === null || capped > record) { setNewRecord(true); setRecord(capped); }
-    saveRun(mode, capped).catch((failure: Error) => toast(failure.message, 'error'));
+    saveRun(mode, capped).catch((failure: Error) => toast(`Punteggio non salvato: ${failure.message}`, 'error'));
   }, [profile, mode, record, toast, settings]);
   finishRef.current = finish;
 

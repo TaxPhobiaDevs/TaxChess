@@ -1,23 +1,24 @@
-import { useEffect, useRef, type ComponentType } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { IconBlitz, IconBook, IconBrain, IconCrown, IconCup, IconEngine, IconEye, IconFlag, IconGame, IconMedal, IconPuzzle, IconRefresh, IconStar, IconStopwatch, IconTarget } from '@/ui/icons';
-import { displayRating, INITIAL_RATING } from '@shared/glicko';
+import { bandOf } from '@shared/puzzles';
+import { loadBand, sessionLevel } from './data';
 
 interface Mode { to: string; title: string; text: string; Icon: ComponentType<{ size?: number }>; login?: boolean }
 
 // New minigames are one more entry here and one more route in App.tsx.
 const MODES: Mode[] = [
-  { to: 'puzzle', title: 'Puzzle', text: 'Tattiche al tuo livello, con rating', Icon: IconTarget },
+  { to: 'puzzle', title: 'Puzzle', text: 'Tattiche al tuo livello di Chess.com', Icon: IconTarget },
   { to: 'giornaliero', title: 'Puzzle del giorno', text: 'Lo stesso per tutti, ogni giorno', Icon: IconStar },
-  { to: 'difficili', title: 'Puzzle difficili', text: '300 punti sopra il tuo rating', Icon: IconBrain },
+  { to: 'difficili', title: 'Puzzle difficili', text: '300 punti sopra il tuo livello', Icon: IconBrain },
   { to: 'streak', title: 'Puzzle Streak', text: 'Sempre più difficili, al primo errore finisce', Icon: IconBlitz },
   { to: 'storm', title: 'Puzzle Storm', text: '3 minuti, quanti ne risolvi?', Icon: IconStopwatch },
   { to: 'racer', title: 'Puzzle Racer', text: 'Gara live con gli amici sugli stessi puzzle', Icon: IconFlag },
   { to: 'ripasso', title: 'Ripasso errori', text: 'I puzzle che hai sbagliato', Icon: IconRefresh, login: true },
-  { to: 'statistiche', title: 'Statistiche', text: 'Rating, temi forti e deboli', Icon: IconMedal, login: true },
-  { to: 'classifiche', title: 'Classifiche', text: 'Storm, Streak e rating puzzle', Icon: IconCup },
+  { to: 'statistiche', title: 'Statistiche', text: 'Temi forti e deboli, record', Icon: IconMedal, login: true },
+  { to: 'classifiche', title: 'Classifiche', text: 'Storm e Streak', Icon: IconCup },
 ];
 
 const GUESS: Mode[] = [
@@ -31,17 +32,18 @@ const GUESS: Mode[] = [
 
 export default function Hub() {
   useDocumentTitle('Minigiochi · TaxChess');
-  const { profile, loading, refreshProfile } = useAuth();
-  // The puzzle rating changes while playing; the profile in memory is from page load.
-  const refresh = useRef(refreshProfile);
-  refresh.current = refreshProfile;
-  useEffect(() => { if (!loading) void refresh.current(); }, [loading]);
-  const rating = profile ? displayRating(profile.ratings.puzzle ?? INITIAL_RATING) : null;
+  const { profile } = useAuth();
+  // While the player picks, fetch the puzzle page and its first puzzles, so opening one is instant.
+  useEffect(() => {
+    void import('./Training').catch(() => undefined);
+    void import('./Run').catch(() => undefined);
+    loadBand(bandOf(sessionLevel(profile))).catch(() => undefined);
+  }, [profile]);
   return (
     <div className="page minigames">
       <div className="page-head">
         <h1 className="page-title">Minigiochi</h1>
-        {rating && <span className="pill tnum">Rating puzzle {rating.value}{rating.provisional ? '?' : ''}</span>}
+        {profile && <span className="pill tnum" title="Parte dal tuo Elo rapid di Chess.com e segue i puzzle di oggi">Livello puzzle {sessionLevel(profile)}</span>}
       </div>
       <h2 className="list-title">Puzzle</h2>
       <ModeGrid modes={MODES} loggedIn={!!profile} />

@@ -60,7 +60,6 @@ export function GameList({ userId }: { userId: string }) {
             const color = game.white_id === userId ? 'white' : 'black';
             const opponent = color === 'white' ? game.black : game.white;
             const opponentRating = color === 'white' ? game.black_rating : game.white_rating;
-            const delta = color === 'white' ? game.white_delta : game.black_delta;
             const score = game.result ? scoreFor(game.result, color) : 0.5;
             return (
               <div className="row" key={game.id}>
@@ -70,7 +69,6 @@ export function GameList({ userId }: { userId: string }) {
                   <div><strong>{opponent.username} <span className="muted tnum">{opponentRating}</span></strong>
                     <span className="muted row-info"><CategoryIcon category={game.category} size={14} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {Math.ceil(game.ply / 2)} mosse · {timeAgo(game.created_at)}</span></div>
                 </Link>
-                {game.rated && delta !== null && <span className={`tnum ${delta > 0 ? 'delta-up' : delta < 0 ? 'delta-down' : 'muted'}`}>{delta > 0 ? '+' : ''}{delta}</span>}
                 <Link className="btn btn-icon" to={`/analysis/${game.id}`} aria-label="Analizza la partita"><IconBrain size={20} /></Link>
               </div>
             );

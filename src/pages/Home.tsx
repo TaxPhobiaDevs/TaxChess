@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { Link, useNavigate } from 'react-router';
 import { categoryOf, CATEGORY_LABEL, formatControl, isValidControl, PRESETS, type TimeControl } from '@shared/time-controls';
-import { displayRating, INITIAL_RATING } from '@shared/glicko';
+import { displayRating } from '@shared/glicko';
 import type { GameWithPlayers, SeekRow } from '@shared/types';
 import { Board } from '@/chess/Board';
 import { formatClock } from '@/chess/format';
@@ -92,7 +92,8 @@ export default function Home() {
   const opponent = resumable ? (resumeColor === 'white' ? resumable.black : resumable.white) : null;
   const liveCount = liveGames?.length ?? 0;
   const category = categoryOf(control);
-  const myRating = profile ? displayRating(profile.ratings[category] ?? INITIAL_RATING).value : null;
+  const mine = profile?.ratings[category];
+  const myRating = mine ? displayRating(mine).value : null;
 
   return (
     <div className="table home">
@@ -132,7 +133,7 @@ export default function Home() {
                 {PRESETS.map((group) => (
                   <div key={group.category} className="time-group" role="group" aria-label={CATEGORY_LABEL[group.category]}>
                     <div className="time-title"><CategoryIcon category={group.category} size={20} />{CATEGORY_LABEL[group.category]}
-                      {profile && <span className="tnum">{displayRating(profile.ratings[group.category] ?? INITIAL_RATING).value}</span>}
+                      {profile?.ratings[group.category] && <span className="tnum">{displayRating(profile.ratings[group.category]!).value}</span>}
                     </div>
                     <div className="time-tiles">
                       {group.items.map((item) => (
@@ -150,7 +151,7 @@ export default function Home() {
             <div className="side-foot">
               <div className="choices">
                 <div className="seg seg-fill" role="group" aria-label="Tipo di partita">
-                  <button type="button" aria-pressed={mode === 'rated'} onClick={() => setMode('rated')}>Classificata</button>
+                  <button type="button" aria-pressed={mode === 'rated'} onClick={() => setMode('rated')}>Al tuo livello</button>
                   <button type="button" aria-pressed={mode === 'friendly'} onClick={() => setMode('friendly')}>Amichevole</button>
                 </div>
                 <div className="seg seg-fill" role="group" aria-label="Colore">
@@ -180,7 +181,7 @@ export default function Home() {
                 {seeks.map((seek) => (
                   <button key={seek.id} type="button" className="row" disabled={seek.user_id === profile?.user_id} onClick={() => void acceptSeek(seek)}>
                     <Avatar url={seek.profile?.avatar_url} name={seek.profile?.username ?? '?'} size={40} />
-                    <div className="row-main"><strong>{seek.profile?.username ?? 'Giocatore'}</strong><span className="muted row-info"><CategoryIcon category={seek.category} size={16} />{formatControl({ base: seek.base_seconds, inc: seek.inc_seconds })} · {seek.rated ? 'classificata' : 'amichevole'}</span></div>
+                    <div className="row-main"><strong>{seek.profile?.username ?? 'Giocatore'}</strong><span className="muted row-info"><CategoryIcon category={seek.category} size={16} />{formatControl({ base: seek.base_seconds, inc: seek.inc_seconds })} · {seek.rated ? 'al tuo livello' : 'amichevole'}</span></div>
                     <span className="pill tnum">{seek.rating ?? '?'}</span>
                   </button>
                 ))}

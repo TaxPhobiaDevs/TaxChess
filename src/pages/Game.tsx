@@ -205,7 +205,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
         <aside className="side">
           <div className="side-head">
             <div className="strip-name"><CategoryIcon category={game.category} size={22} />{formatControl({ base: game.base_seconds, inc: game.inc_seconds })} · {CATEGORY_LABEL[game.category]}</div>
-            <span className="muted row-info">{game.rated ? 'Classificata' : 'Amichevole'}{!active && game.status === 'finished' ? ` · ${game.result}` : ''}{!myColor && <> · <IconEye size={17} />Stai guardando</>}</span>
+            <span className="muted row-info">{game.rated ? 'Al tuo livello' : 'Amichevole'}{!active && game.status === 'finished' ? ` · ${game.result}` : ''}{!myColor && <> · <IconEye size={17} />Stai guardando</>}</span>
           </div>
           {drawFromOpponent && (
             <div className="offer" role="alertdialog" aria-label="Proposta di patta">L'avversario propone la patta
@@ -248,7 +248,7 @@ function GameView({ game, myId, connected, error, clearError, move, act }: ViewP
       )}
       {confirmResign && (
         <Dialog title="Abbandonare la partita?" onClose={() => setConfirmResign(false)}>
-          <p className="muted">Perderai la partita{game.rated ? ' e punti rating' : ''}.</p>
+          <p className="muted">Perderai la partita.</p>
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => setConfirmResign(false)}>Continua a giocare</button>
             <button type="button" className="btn btn-danger" onClick={() => { setConfirmResign(false); void run('resign'); }}>Abbandona</button>

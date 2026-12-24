@@ -5,30 +5,31 @@ import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { Spinner, useToast } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
-import { IconCheck, IconClose, IconLogin, IconNext, IconStar } from '@/ui/icons';
-import { displayRating, INITIAL_RATING, type Rating } from '@shared/glicko';
+import { IconCheck, IconClose, IconFlag, IconLogin, IconNext, IconStar } from '@/ui/icons';
+import { nextLevel } from '@shared/chesscom';
 import { themeName, type AttemptMode, type Puzzle } from '@shared/puzzles';
-import { fetchDaily, fetchMine, markSeen, pickPuzzle, puzzleById, saveAttempt } from './data';
+import { fetchDaily, fetchMine, markSeen, pickPuzzle, puzzleById, saveAttempt, savedLevel, sessionLevel, setSessionLevel } from './data';
 import { usePuzzle } from './usePuzzle';
 import { MoveText } from '@/chess/MoveList';
 
 const TITLES: Record<AttemptMode, string> = { puzzle: 'Puzzle', hard: 'Puzzle difficili', daily: 'Puzzle del giorno', review: 'Ripasso errori' };
 const HARD_OFFSET = 300;
 
-/** `blind`: unrated puzzles where the opponent's moves are only written, see usePuzzle. */
+/** `blind`: puzzles where the opponent's moves are only written, see usePuzzle. */
 export default function Training({ mode, blind = false }: { mode: AttemptMode; blind?: boolean }) {
   const title = blind ? 'Tattica alla cieca' : TITLES[mode];
   useDocumentTitle(`${title} · TaxChess`);
   const { profile, session, signIn, loading: authLoading } = useAuth();
   const toast = useToast();
-  const [rating, setRating] = useState<Rating>(profile?.ratings.puzzle ?? INITIAL_RATING);
+  const [level, setLevel] = useState(() => sessionLevel(profile));
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [delta, setDelta] = useState<number | null>(null);
   const [daily, setDaily] = useState<{ streak: number; triedToday: boolean } | null>(null);
   const [queue, setQueue] = useState<Array<{ id: string; rating: number }> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const ratingRef = useRef(rating);
-  ratingRef.current = rating;
+  const levelRef = useRef(level);
+  levelRef.current = level;
+  const started = useRef(false);
 
   const next = useCallback(async (list = queue) => {
     setDelta(null);
@@ -47,55 +48,67 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
         setQueue(rest);
         setPuzzle(found);
       } else {
-        setPuzzle(await pickPuzzle(ratingRef.current.rating + (mode === 'hard' ? HARD_OFFSET : Math.round((Math.random() - 0.5) * 200))));
+        setPuzzle(await pickPuzzle(levelRef.current + (mode === 'hard' ? HARD_OFFSET : Math.round((Math.random() - 0.5) * 200))));
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Puzzle non disponibili, riprova.');
     }
   }, [mode, queue]);
 
-  // Start: the daily puzzle, the review list or a puzzle at the player's rating (from the server when logged in).
+  // Start at once: the level of this tab, else the Chess.com rating once the profile is known.
   useEffect(() => {
-    if (authLoading) return;
+    if (started.current || mode === 'daily' || mode === 'review') return;
+    if (authLoading && savedLevel() === null) return;
+    started.current = true;
+    const start = sessionLevel(profile);
+    setLevel(start);
+    levelRef.current = start;
+    void next(null);
+    // Runs once per page: `next` changes at every puzzle.
+  }, [authLoading, profile, mode]);
+
+  // The daily puzzle needs no account, so it does not wait for one.
+  useEffect(() => {
+    if (mode !== 'daily') return;
     let live = true;
-    (async () => {
-      try {
-        // Without the player's data (server down, tables missing) the puzzles still play, unsaved; only review needs it.
-        const mine = profile && !blind ? await fetchMine().catch((failure: unknown) => { if (mode === 'review') throw failure; return null; }) : null;
-        if (!live) return;
-        const known = mine?.rating ?? profile?.ratings.puzzle;
-        if (known) { setRating(known); ratingRef.current = known; }
-        if (mode === 'daily') {
-          const today = await fetchDaily();
-          if (!live) return;
-          setPuzzle(today.puzzle);
-          if (mine) setDaily(mine.daily);
-        } else if (mode === 'review') {
-          if (mine) void next(mine.stats.review);
-        } else {
-          void next(null);
-        }
-      } catch (failure) {
-        if (live) setError(failure instanceof Error ? failure.message : 'Errore, riprova.');
-      }
-    })();
+    fetchDaily().then((today) => live && setPuzzle(today.puzzle))
+      .catch((failure: unknown) => live && setError(failure instanceof Error ? failure.message : 'Errore, riprova.'));
     return () => { live = false; };
-    // Runs once per page and login; `next` would restart it at every puzzle.
-  }, [authLoading, profile?.user_id, mode, blind]);
+  }, [mode]);
+
+  // Review is the one mode that needs the server: the player's missed puzzles.
+  useEffect(() => {
+    if (mode !== 'review' || authLoading || !profile) return;
+    let live = true;
+    fetchMine().then((mine) => live && void next(mine.stats.review))
+      .catch((failure: unknown) => live && setError(failure instanceof Error ? failure.message : 'Errore, riprova.'));
+    return () => { live = false; };
+  }, [mode, authLoading, profile?.user_id]);
+
+  // The daily streak, once the player is known; without it the daily puzzle still plays.
+  useEffect(() => {
+    if (mode !== 'daily' || !profile) return;
+    let live = true;
+    fetchMine().then((mine) => live && setDaily(mine.daily)).catch(() => undefined);
+    return () => { live = false; };
+  }, [mode, profile?.user_id]);
 
   const onFinish = useCallback((solved: boolean) => {
     if (!puzzle) return;
     markSeen(puzzle.id);
+    if ((mode === 'puzzle' || mode === 'hard') && !blind) {
+      const after = nextLevel(levelRef.current, puzzle.rating, solved);
+      setDelta(after - levelRef.current);
+      setLevel(after);
+      levelRef.current = after;
+      setSessionLevel(after);
+    }
     if (!profile || blind) return;
-    saveAttempt(puzzle, mode, solved).then((result) => {
-      setRating(result.rating);
-      if (result.rated) setDelta(result.delta);
-      if (mode === 'daily' && solved) setDaily((current) => current && !current.triedToday ? { streak: current.streak + 1, triedToday: true } : current);
-    }).catch((failure: Error) => toast(`Risultato non salvato: ${failure.message}`, 'error'));
+    saveAttempt(puzzle, mode, solved, (message) => toast(message, 'error'));
+    if (mode === 'daily' && solved) setDaily((current) => current && !current.triedToday ? { streak: current.streak + 1, triedToday: true } : current);
   }, [puzzle, profile, mode, blind, toast]);
 
-  const game = usePuzzle(puzzle, onFinish, 450, blind);
-  const shown = displayRating(rating);
+  const game = usePuzzle(puzzle, onFinish, 450, blind, true);
 
   if (mode === 'review' && !authLoading && !session) return <LoginNeeded onSignIn={signIn} />;
   if (error) {
@@ -116,19 +129,21 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
       <aside className="side">
         <div className="side-head puzzle-head">
           <h1>{title}</h1>
-          {profile && mode !== 'review' && !blind && (
-            <span className="tnum puzzle-rating">{shown.value}{shown.provisional ? '?' : ''}
+          {(mode === 'puzzle' || mode === 'hard') && (
+            <span className="tnum puzzle-rating" title="Il livello parte dal tuo Elo rapid di Chess.com e segue i puzzle di oggi">Livello {level}
               {delta !== null && <b className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? `+${delta}` : delta}</b>}
             </span>
           )}
         </div>
         <div className="side-body puzzle-body" aria-live="polite">
           {!puzzle || game.status === 'loading' ? <Spinner /> : game.status === 'playing' ? (
-            <div className="puzzle-state"><span className={`turn-dot ${game.playerColor}`} />Muove {side}: trova la mossa migliore</div>
+            game.missed
+              ? <div className="puzzle-state bad"><IconClose size={28} />Non era quella. Riprova, oppure arrenditi per vedere la soluzione</div>
+              : <div className="puzzle-state"><span className={`turn-dot ${game.playerColor}`} />Muove {side}: trova la mossa migliore</div>
           ) : game.status === 'solved' ? (
-            <div className="puzzle-state good"><IconCheck size={28} />Risolto!</div>
+            <div className="puzzle-state good"><IconCheck size={28} />{game.missed ? 'Risolto, al secondo tentativo' : 'Risolto!'}</div>
           ) : (
-            <div className="puzzle-state bad"><IconClose size={28} />Non era quella: la freccia verde mostra la mossa giusta</div>
+            <div className="puzzle-state bad"><IconFlag size={28} />Ecco la soluzione: le frecce verdi mostrano le mosse</div>
           )}
           {finished && puzzle && (
             <dl className="puzzle-facts">
@@ -147,6 +162,9 @@ export default function Training({ mode, blind = false }: { mode: AttemptMode; b
         <div className="side-foot">
           {!session && !authLoading && !blind && (
             <button type="button" className="btn btn-block" onClick={() => void signIn()}><IconLogin size={20} />Accedi per salvare i progressi</button>
+          )}
+          {game.status === 'playing' && (
+            <button type="button" className="btn btn-block" onClick={game.giveUp}><IconFlag size={20} />Arrenditi e mostra la soluzione</button>
           )}
           {mode === 'daily' ? (
             <Link className={`btn btn-lg btn-block${finished ? ' btn-primary' : ''}`} to="/minigiochi/puzzle">Altri puzzle<IconNext size={22} /></Link>
