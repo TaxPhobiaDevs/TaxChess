@@ -1,5 +1,5 @@
 // Applies new SQL files from supabase/migrations to the production database during the Vercel build,
-// so the database is updated before the new code goes live. Needs DATABASE_URL (Supabase session pooler).
+// so the database is updated before the new code goes live. Needs DATABASE_URL, or POSTGRES_URL as set by the Supabase-Vercel integration (pooler, works with one transaction).
 import { readdirSync, readFileSync } from 'node:fs';
 import postgres from 'postgres';
 
@@ -11,8 +11,9 @@ if (process.env.VERCEL_ENV !== 'production') {
   console.log('migrate: skipped (not a production build)');
   process.exit(0);
 }
-if (!process.env.DATABASE_URL) {
-  console.error('migrate: DATABASE_URL is missing in the Vercel production environment, stopping the build so the code does not go live without its tables');
+const URL_DB = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+if (!URL_DB) {
+  console.error('migrate: DATABASE_URL / POSTGRES_URL is missing in the Vercel production environment, stopping the build so the code does not go live without its tables');
   process.exit(1);
 }
 
@@ -48,7 +49,7 @@ const files = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
 let sql;
 try {
   // Inside try: a malformed URL throws, and the uncaught dump would print it with the password.
-  sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, ssl, onnotice: () => {} });
+  sql = postgres(URL_DB, { max: 1, prepare: false, ssl, onnotice: () => {} });
   // One transaction: if any file fails nothing is applied and the build stops.
   await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext('chess_migrations'))`; // two builds at once wait in line
