@@ -1,9 +1,10 @@
-import type { ComponentType } from 'react';
+import { useEffect, type ComponentType } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { IconBlitz, IconBook, IconBrain, IconCrown, IconCup, IconEngine, IconEye, IconFlag, IconGame, IconMedal, IconPuzzle, IconRefresh, IconStar, IconStopwatch, IconTarget } from '@/ui/icons';
-import { sessionLevel } from './data';
+import { bandOf } from '@shared/puzzles';
+import { loadBand, sessionLevel } from './data';
 
 interface Mode { to: string; title: string; text: string; Icon: ComponentType<{ size?: number }>; login?: boolean }
 
@@ -32,6 +33,12 @@ const GUESS: Mode[] = [
 export default function Hub() {
   useDocumentTitle('Minigiochi · TaxChess');
   const { profile } = useAuth();
+  // While the player picks, fetch the puzzle page and its first puzzles, so opening one is instant.
+  useEffect(() => {
+    void import('./Training').catch(() => undefined);
+    void import('./Run').catch(() => undefined);
+    loadBand(bandOf(sessionLevel(profile))).catch(() => undefined);
+  }, [profile]);
   return (
     <div className="page minigames">
       <div className="page-head">

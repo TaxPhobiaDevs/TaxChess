@@ -12,8 +12,13 @@ import { useSettings } from '@/lib/settings';
 import { play, playMove, soundPacks, unlockAudio, type SoundPack } from '@/lib/sound';
 import { Slider } from '@/ui/Slider';
 import { Stroller } from '@/ui/Sprite';
-import { useToast } from '@/ui/common';
-import { IconCheck, IconCloudDownload, IconEngine, IconPlay, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
+import { Spinner, useToast } from '@/ui/common';
+import { BrandIcon } from '@/ui/brands';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { CATEGORY_LABEL, type Category } from '@shared/time-controls';
+import type { Profile } from '@shared/types';
+import { IconCheck, IconCopy, IconCloudDownload, IconEngine, IconPlay, IconTrash, IconTuning, IconVolume } from '@/ui/icons';
 
 /** How deep the preview opponent searches: Stockfish at this depth plays far above master level, around 3000. */
 const PREVIEW_DEPTH = 16;
@@ -154,6 +159,8 @@ export default function Settings() {
         </section>
       </div>
 
+      <ChesscomPanel />
+
       <div className="settings-row">
         <section className="panel" aria-labelledby="play">
           <h2 id="play"><IconTuning size={24} />Partita</h2>
@@ -290,6 +297,75 @@ function EnginePanel() {
           ))}
         </div>
       </div>
+    </section>
+  );
+}
+
+const SHOWN: Category[] = ['bullet', 'blitz', 'rapid'];
+
+/** Links the Chess.com account: its Elo replaces the site's own, so the code proves the account is yours. */
+function ChesscomPanel() {
+  const { session, profile, signIn, refreshProfile } = useAuth();
+  const toast = useToast();
+  const [code, setCode] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const linked = profile?.chesscom_username ?? null;
+
+  useEffect(() => {
+    if (!session || linked || code) return;
+    api<{ code: string }>('chesscom').then((result) => setCode(result.code)).catch((failure: Error) => setError(failure.message));
+  }, [session, linked, code]);
+
+  const send = async (method: 'POST' | 'DELETE') => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api<{ profile: Profile }>('chesscom', { method, body: method === 'POST' ? { username: name.trim() } : undefined });
+      await refreshProfile();
+      toast(method === 'POST' ? 'Account Chess.com collegato. Ora puoi togliere il codice dalla Località.' : 'Account Chess.com scollegato.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Non riuscito, riprova.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = () => { if (code) void navigator.clipboard.writeText(code).then(() => toast('Codice copiato.')).catch(() => undefined); };
+
+  return (
+    <section className="panel chesscom-panel" aria-labelledby="chesscom">
+      <h2 id="chesscom"><BrandIcon site="chesscom" size={24} />Account Chess.com</h2>
+      {!session ? (
+        <p className="muted">Accedi per collegare il tuo account: l'Elo di Chess.com è quello che il sito usa per le partite e i puzzle. <button type="button" className="btn" onClick={() => void signIn()}>Accedi</button></p>
+      ) : linked ? (
+        <div className="chesscom-linked">
+          <p>Collegato come <strong>{linked}</strong></p>
+          <dl className="chesscom-ratings">
+            {SHOWN.map((category) => (
+              <div key={category}><dt className="muted">{CATEGORY_LABEL[category]}</dt><dd className="tnum">{profile?.ratings[category] ? Math.round(profile.ratings[category].rating) : '–'}</dd></div>
+            ))}
+          </dl>
+          <button type="button" className="btn" disabled={busy} onClick={() => void send('DELETE')}>Scollega</button>
+        </div>
+      ) : (
+        <>
+          <ol className="chesscom-steps">
+            <li>Su chess.com apri Impostazioni → Profilo e incolla questo codice nel campo Località, poi salva.
+              <span className="chesscom-code">{code ? <><code>{code}</code><button type="button" className="btn btn-icon" aria-label="Copia il codice" onClick={copy}><IconCopy size={20} /></button></> : !error && <Spinner />}</span>
+            </li>
+            <li>Scrivi qui il tuo nome utente e premi Verifica. Dopo puoi togliere il codice.</li>
+          </ol>
+          <form className="link-box" onSubmit={(event) => { event.preventDefault(); void send('POST'); }}>
+            <label htmlFor="chesscom-name" className="visually-hidden">Nome utente Chess.com</label>
+            <input id="chesscom-name" className="field" value={name} autoComplete="off" spellCheck={false} placeholder="Nome utente Chess.com"
+              aria-invalid={Boolean(error)} aria-describedby={error ? 'chesscom-error' : undefined} onChange={(event) => { setName(event.target.value); setError(null); }} />
+            <button type="submit" className="btn btn-primary" disabled={!name.trim() || !code || busy}>{busy ? 'Verifico…' : 'Verifica'}</button>
+          </form>
+        </>
+      )}
+      {error && <p id="chesscom-error" className="field-error" role="alert">{error}</p>}
     </section>
   );
 }
