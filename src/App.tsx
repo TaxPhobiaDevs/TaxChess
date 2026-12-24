@@ -22,6 +22,11 @@ const Training = lazy(() => import('@/pages/minigames/Training'));
 const Run = lazy(() => import('@/pages/minigames/Run'));
 const PuzzleStats = lazy(() => import('@/pages/minigames/Stats'));
 const Leaderboard = lazy(() => import('@/pages/minigames/Leaderboard'));
+const GuessElo = lazy(() => import('@/pages/minigames/GuessElo'));
+const GuessMove = lazy(() => import('@/pages/minigames/GuessMove'));
+const Chessle = lazy(() => import('@/pages/minigames/Chessle'));
+const GuessOpening = lazy(() => import('@/pages/minigames/GuessOpening'));
+const GuessEval = lazy(() => import('@/pages/minigames/GuessEval'));
 
 function Brand() {
   return (
@@ -118,6 +123,12 @@ function Shell() {
             <Route path="/minigiochi/streak" element={<Run key="streak" mode="streak" />} />
             <Route path="/minigiochi/statistiche" element={<PuzzleStats />} />
             <Route path="/minigiochi/classifiche" element={<Leaderboard />} />
+            <Route path="/minigiochi/indovina-elo" element={<GuessElo />} />
+            <Route path="/minigiochi/indovina-mossa" element={<GuessMove />} />
+            <Route path="/minigiochi/chessle" element={<Chessle />} />
+            <Route path="/minigiochi/indovina-apertura" element={<GuessOpening />} />
+            <Route path="/minigiochi/indovina-valutazione" element={<GuessEval />} />
+            <Route path="/minigiochi/cieca" element={<Training key="blind" mode="puzzle" blind />} />
             <Route path="*" element={<div className="page empty"><Scene name="lost" /><h1 className="page-title">Pagina non trovata</h1><p>Qui non c'è nessuna scacchiera.</p><Link className="btn btn-primary" to="/">Torna a giocare</Link></div>} />
           </Routes>
         </Suspense>
