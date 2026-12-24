@@ -1,0 +1,3 @@
+Puzzle dal database di Lichess (https://database.lichess.org/#puzzles), rilasciato in pubblico dominio (CC0).
+Rigenerati con: node scripts/build-puzzles.mjs <lichess_db_puzzle.csv.zst>
+Ogni file <fascia>.json: [id, fen, mosse, rating, temi]. La prima mossa la gioca l'avversario.

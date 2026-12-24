@@ -4,6 +4,7 @@ import { categoryOf, isValidControl, type TimeControl } from '../shared/time-con
 import { INITIAL_RATING } from '../shared/glicko.js';
 import type { Profile, SeekRow } from '../shared/types.js';
 import { saveAnalysis } from './_lib/analyses.js';
+import { puzzlesRoute } from './_lib/puzzles.js';
 import { db, requirePlayer } from './_lib/auth.js';
 import { abort, claimFlag, createGame, drawAction, loadGame, playMove, rematch, resign } from './_lib/games.js';
 import { handleError, HttpError, json, method, segments } from './_lib/http.js';
@@ -161,6 +162,7 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (path[0] === 'seeks') return seeksRoute(req, res, path);
   if (path[0] === 'games' && path.length === 3) return gamesRoute(req, res, path);
+  if (path[0] === 'puzzles' && path.length === 2) return json(res, 200, await puzzlesRoute(req, path));
   throw new HttpError(404, 'Endpoint non trovato.', 'not_found');
 }
 

@@ -7,7 +7,8 @@ export interface Profile {
   discord_id: string;
   username: string;
   avatar_url: string | null;
-  ratings: Partial<Record<Category, Rating>>;
+  // Game ratings by category, plus the puzzle rating under 'puzzle'.
+  ratings: Partial<Record<Category | 'puzzle', Rating>>;
   created_at: string;
 }
 

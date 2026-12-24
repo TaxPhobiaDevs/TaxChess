@@ -2,15 +2,16 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": { "api/**/*.ts": { "maxDuration": 30 } },
+  "functions": { "api/**/*.ts": { "maxDuration": 30, "includeFiles": "public/puzzles/**" } },
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api?path=:path*" },
-    { "source": "/((?!engines/|pieces/|sounds/|assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!engines/|pieces/|sounds/|assets/|puzzles/).*)", "destination": "/index.html" }
   ],
   "headers": [
     { "source": "/engines/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/(pieces|sprites|sounds)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }] },
+    { "source": "/puzzles/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] },
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
