@@ -7,7 +7,7 @@ import { useServerTimeSync } from '@/lib/server-time';
 import { unlockAudio } from '@/lib/sound';
 import { Avatar, Spinner, ToastProvider } from '@/ui/common';
 import { Scene } from '@/ui/Sprite';
-import { IconGame, IconHistory, IconLogin, IconLogout, IconReview, IconSettings } from '@/ui/icons';
+import { IconGame, IconHistory, IconLogin, IconLogout, IconPuzzle, IconReview, IconSettings } from '@/ui/icons';
 import Home from '@/pages/Home';
 
 const Game = lazy(() => import('@/pages/Game'));
@@ -17,6 +17,11 @@ const Challenge = lazy(() => import('@/pages/Challenge'));
 const Analysis = lazy(() => import('@/pages/Analysis'));
 const Settings = lazy(() => import('@/pages/Settings'));
 const Review = lazy(() => import('@/pages/Review'));
+const Minigames = lazy(() => import('@/pages/minigames/Hub'));
+const Training = lazy(() => import('@/pages/minigames/Training'));
+const Run = lazy(() => import('@/pages/minigames/Run'));
+const PuzzleStats = lazy(() => import('@/pages/minigames/Stats'));
+const Leaderboard = lazy(() => import('@/pages/minigames/Leaderboard'));
 
 function Brand() {
   return (
@@ -36,6 +41,7 @@ function Sidebar() {
         <NavLink to="/" end><IconGame size={24} />Gioca</NavLink>
         <NavLink to="/history"><IconHistory size={24} />Cronologia</NavLink>
         <NavLink to="/review"><IconReview size={24} />Game Review</NavLink>
+        <NavLink to="/minigiochi"><IconPuzzle size={24} />Minigiochi</NavLink>
         <NavLink to="/settings"><IconSettings size={24} />Impostazioni</NavLink>
       </nav>
       <div className="sidebar-end">
@@ -70,6 +76,7 @@ function TabBar() {
       <NavLink to="/" end><IconGame size={22} />Gioca</NavLink>
       <NavLink to="/history"><IconHistory size={22} />Cronologia</NavLink>
       <NavLink to="/review"><IconReview size={22} />Review</NavLink>
+      <NavLink to="/minigiochi"><IconPuzzle size={22} />Giochi</NavLink>
       <NavLink to={profile ? `/u/${profile.user_id}` : '/'}><Avatar url={profile?.avatar_url} name={profile?.username ?? '?'} size={22} />Profilo</NavLink>
       <NavLink to="/settings"><IconSettings size={22} />Opzioni</NavLink>
     </nav>
@@ -102,6 +109,15 @@ function Shell() {
             <Route path="/review" element={<Review />} />
             <Route path="/review/:id" element={<Analysis imported />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/minigiochi" element={<Minigames />} />
+            <Route path="/minigiochi/puzzle" element={<Training key="puzzle" mode="puzzle" />} />
+            <Route path="/minigiochi/giornaliero" element={<Training key="daily" mode="daily" />} />
+            <Route path="/minigiochi/difficili" element={<Training key="hard" mode="hard" />} />
+            <Route path="/minigiochi/ripasso" element={<Training key="review" mode="review" />} />
+            <Route path="/minigiochi/storm" element={<Run key="storm" mode="storm" />} />
+            <Route path="/minigiochi/streak" element={<Run key="streak" mode="streak" />} />
+            <Route path="/minigiochi/statistiche" element={<PuzzleStats />} />
+            <Route path="/minigiochi/classifiche" element={<Leaderboard />} />
             <Route path="*" element={<div className="page empty"><Scene name="lost" /><h1 className="page-title">Pagina non trovata</h1><p>Qui non c'è nessuna scacchiera.</p><Link className="btn btn-primary" to="/">Torna a giocare</Link></div>} />
           </Routes>
         </Suspense>

@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { Board } from '@/chess/Board';
+import { useAuth } from '@/lib/auth';
+import { useDocumentTitle } from '@/lib/hooks';
+import { Spinner, useToast } from '@/ui/common';
+import { Scene } from '@/ui/Sprite';
+import { IconCheck, IconClose, IconLogin, IconNext, IconStar } from '@/ui/icons';
+import { displayRating, INITIAL_RATING, type Rating } from '@shared/glicko';
+import { themeName, type AttemptMode, type Puzzle } from '@shared/puzzles';
+import { fetchDaily, fetchMine, markSeen, pickPuzzle, puzzleById, saveAttempt } from './data';
+import { usePuzzle } from './usePuzzle';
+
+const TITLES: Record<AttemptMode, string> = { puzzle: 'Puzzle', hard: 'Puzzle difficili', daily: 'Puzzle del giorno', review: 'Ripasso errori' };
+const HARD_OFFSET = 300;
+
+export default function Training({ mode }: { mode: AttemptMode }) {
+  useDocumentTitle(`${TITLES[mode]} · TaxChess`);
+  const { profile, session, signIn, loading: authLoading } = useAuth();
+  const toast = useToast();
+  const [rating, setRating] = useState<Rating>(profile?.ratings.puzzle ?? INITIAL_RATING);
+  const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
+  const [delta, setDelta] = useState<number | null>(null);
+  const [daily, setDaily] = useState<{ streak: number; triedToday: boolean } | null>(null);
+  const [queue, setQueue] = useState<Array<{ id: string; rating: number }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ratingRef = useRef(rating);
+  ratingRef.current = rating;
+
+  const next = useCallback(async (list = queue) => {
+    setDelta(null);
+    setError(null);
+    try {
+      if (mode === 'review') {
+        if (!list) return;
+        const [first, ...rest] = list;
+        setQueue(rest);
+        setPuzzle(first ? await puzzleById(first.id, first.rating) : null);
+      } else {
+        setPuzzle(await pickPuzzle(ratingRef.current.rating + (mode === 'hard' ? HARD_OFFSET : Math.round((Math.random() - 0.5) * 200))));
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Puzzle non disponibili, riprova.');
+    }
+  }, [mode, queue]);
+
+  // Start: the daily puzzle, the review list or a puzzle at the player's rating (from the server when logged in).
+  useEffect(() => {
+    if (authLoading) return;
+    let live = true;
+    (async () => {
+      try {
+        const mine = profile ? await fetchMine() : null;
+        if (!live) return;
+        if (mine) setRating(mine.rating);
+        if (mine) ratingRef.current = mine.rating;
+        if (mode === 'daily') {
+          const today = await fetchDaily();
+          if (!live) return;
+          setPuzzle(today.puzzle);
+          if (mine) setDaily(mine.daily);
+        } else if (mode === 'review') {
+          if (mine) void next(mine.stats.review);
+        } else {
+          void next(null);
+        }
+      } catch (failure) {
+        if (live) setError(failure instanceof Error ? failure.message : 'Errore, riprova.');
+      }
+    })();
+    return () => { live = false; };
+    // Runs once per page and login; `next` would restart it at every puzzle.
+  }, [authLoading, profile?.user_id, mode]);
+
+  const onFinish = useCallback((solved: boolean) => {
+    if (!puzzle) return;
+    markSeen(puzzle.id);
+    if (!profile) return;
+    saveAttempt(puzzle, mode, solved).then((result) => {
+      setRating(result.rating);
+      if (result.rated) setDelta(result.delta);
+      if (mode === 'daily' && solved) setDaily((current) => current && !current.triedToday ? { streak: current.streak + 1, triedToday: true } : current);
+    }).catch((failure: Error) => toast(failure.message, 'error'));
+  }, [puzzle, profile, mode, toast]);
+
+  const game = usePuzzle(puzzle, onFinish);
+  const shown = displayRating(rating);
+
+  if (mode === 'review' && !authLoading && !session) return <LoginNeeded onSignIn={signIn} />;
+  if (error) {
+    return <div className="page empty"><Scene name="lost" /><h1 className="page-title">Qualcosa non va</h1><p>{error}</p><button type="button" className="btn btn-primary" onClick={() => location.reload()}>Riprova</button></div>;
+  }
+  if (mode === 'review' && queue && !puzzle) {
+    return <div className="page empty"><Scene name="win" /><h1 className="page-title">Niente da ripassare</h1><p>Non hai puzzle sbagliati da rifare. Ottimo lavoro.</p><Link className="btn btn-primary" to="/minigiochi/puzzle">Gioca un puzzle</Link></div>;
+  }
+
+  const finished = game.status === 'solved' || game.status === 'failed';
+  const side = game.playerColor === 'white' ? 'il Bianco' : 'il Nero';
+  return (
+    <div className="table puzzle">
+      <section className="board-col" aria-label="Scacchiera">
+        <Board chess={game.chess} orientation={game.playerColor} lastMove={game.lastMove} dests={game.dests} playerColor={game.playerColor}
+          settings={game.settings} onMove={game.onMove} marks={game.marks} />
+      </section>
+      <aside className="side">
+        <div className="side-head puzzle-head">
+          <h1>{TITLES[mode]}</h1>
+          {profile && mode !== 'review' && (
+            <span className="tnum puzzle-rating">{shown.value}{shown.provisional ? '?' : ''}
+              {delta !== null && <b className={delta >= 0 ? 'delta-up' : 'delta-down'}>{delta >= 0 ? `+${delta}` : delta}</b>}
+            </span>
+          )}
+        </div>
+        <div className="side-body puzzle-body" aria-live="polite">
+          {!puzzle || game.status === 'loading' ? <Spinner /> : game.status === 'playing' ? (
+            <div className="puzzle-state"><span className={`turn-dot ${game.playerColor}`} />Muove {side}: trova la mossa migliore</div>
+          ) : game.status === 'solved' ? (
+            <div className="puzzle-state good"><IconCheck size={28} />Risolto!</div>
+          ) : (
+            <div className="puzzle-state bad"><IconClose size={28} />Non era quella: la freccia verde mostra la mossa giusta</div>
+          )}
+          {finished && puzzle && (
+            <dl className="puzzle-facts">
+              <div><dt>Rating del puzzle</dt><dd className="tnum">{puzzle.rating}</dd></div>
+              {puzzle.themes.length > 0 && <div><dt>Temi</dt><dd>{puzzle.themes.slice(0, 4).map(themeName).join(', ')}</dd></div>}
+            </dl>
+          )}
+          {mode === 'daily' && daily && (
+            <p className="puzzle-note"><IconStar size={18} />Serie giornaliera: <b className="tnum">{daily.streak}</b> {daily.streak === 1 ? 'giorno' : 'giorni'}</p>
+          )}
+          {mode === 'review' && queue && <p className="puzzle-note muted">Ancora da ripassare: <b className="tnum">{queue.length}</b></p>}
+        </div>
+        <div className="side-foot">
+          {!session && !authLoading && (
+            <button type="button" className="btn btn-block" onClick={() => void signIn()}><IconLogin size={20} />Accedi per salvare i progressi</button>
+          )}
+          {mode === 'daily' ? (
+            <Link className={`btn btn-lg btn-block${finished ? ' btn-primary' : ''}`} to="/minigiochi/puzzle">Altri puzzle<IconNext size={22} /></Link>
+          ) : (
+            <button type="button" className={`btn btn-lg btn-block${finished ? ' btn-primary' : ''}`} onClick={() => void next()} disabled={!puzzle && mode !== 'review'}>
+              {finished ? 'Prossimo puzzle' : 'Salta'}<IconNext size={22} />
+            </button>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+export function LoginNeeded({ onSignIn }: { onSignIn: () => Promise<void> }) {
+  return (
+    <div className="page empty">
+      <Scene name="gate" />
+      <h1 className="page-title">Serve l'accesso</h1>
+      <p>Accedi con Discord per salvare i puzzle che giochi e ritrovarli qui.</p>
+      <button type="button" className="btn btn-primary" onClick={() => void onSignIn()}><IconLogin size={20} />Accedi</button>
+    </div>
+  );
+}
