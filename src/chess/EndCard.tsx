@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 import type { GameWithPlayers } from '@shared/types';
 import type { Color } from '@shared/clock';
@@ -6,25 +6,6 @@ import { scoreFor } from '@shared/game-rules';
 import { IconRestart, IconBrain, IconHome, IconClose } from '@/ui/icons';
 import { Scene } from '@/ui/Sprite';
 import { TERMINATION_LABEL } from './format';
-
-function useCountUp(target: number, duration = 1100, delay = 450) {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setValue(target); return; }
-    let frame = 0;
-    const timer = window.setTimeout(() => {
-      const start = performance.now();
-      const step = (now: number) => {
-        const t = Math.min(1, (now - start) / duration);
-        setValue(Math.round(target * (1 - Math.pow(1 - t, 3))));
-        if (t < 1) frame = requestAnimationFrame(step);
-      };
-      frame = requestAnimationFrame(step);
-    }, delay);
-    return () => { window.clearTimeout(timer); cancelAnimationFrame(frame); };
-  }, [target, duration, delay]);
-  return value;
-}
 
 const COLORS = ['#f9c82f', '#f59a4a', '#ffe27a', '#fbf6e6', '#7fcf7a'];
 
@@ -53,8 +34,6 @@ export function EndCard({ game, myColor, onClose, onRematch, rematchState, busy 
   const aborted = game.status === 'aborted' || !game.result;
   const score = !aborted && myColor ? scoreFor(game.result!, myColor) : null;
   const tone = aborted ? 'draw' : score === 1 ? 'win' : score === 0 ? 'loss' : 'draw';
-  const delta = (myColor === 'white' ? game.white_delta : myColor === 'black' ? game.black_delta : null) ?? 0;
-  const animatedDelta = useCountUp(Math.abs(delta));
   const reason = TERMINATION_LABEL[game.termination ?? ''] ?? '';
 
   let title: string;
@@ -69,12 +48,7 @@ export function EndCard({ game, myColor, onClose, onRematch, rematchState, busy 
         <button type="button" className="btn btn-icon end-close" onClick={onClose} aria-label="Chiudi"><IconClose size={20} /></button>
         <Scene name={tone === 'draw' ? 'versus' : tone} tile={60} />
         <h2 id="end-title">{title}</h2>
-        <p>{aborted ? 'Nessun punteggio assegnato.' : reason ? `${game.result} ${reason}` : game.result}</p>
-        {game.rated && !aborted && myColor && (
-          <div className={`end-delta tnum ${delta > 0 ? 'delta-up' : delta < 0 ? 'delta-down' : 'muted'}`}>
-            {delta > 0 ? '+' : delta < 0 ? '-' : '±'}{animatedDelta}
-          </div>
-        )}
+        <p>{aborted ? 'La partita non conta.' : reason ? `${game.result} ${reason}` : game.result}</p>
         <div className="end-actions">
           {myColor && !aborted && (
             <button type="button" className="btn btn-primary btn-lg" onClick={onRematch} disabled={busy || rematchState === 'waiting'}>

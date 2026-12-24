@@ -2,9 +2,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { VercelRequest } from '@vercel/node';
 import { z } from 'zod';
-import { glickoUpdate, INITIAL_RATING, type Rating } from '../../shared/glicko.js';
 import {
-  dailyRef, dailyStreak, isBand, MAX_SCORE, puzzleOpponent, puzzleStats, RATED_MODES, romeDate, toPuzzle,
+  dailyRef, dailyStreak, isBand, MAX_SCORE, puzzleStats, romeDate, toPuzzle,
   type AttemptRow, type Puzzle, type PuzzleRow,
 } from '../../shared/puzzles.js';
 import type { Profile } from '../../shared/types.js';
@@ -40,8 +39,6 @@ export async function dailyPuzzle(date = romeDate()) {
   return { date, puzzle: toPuzzle((await band(ref.band))[ref.index], ref.band) };
 }
 
-const puzzleRating = (profile: Profile): Rating => profile.ratings.puzzle ?? INITIAL_RATING;
-
 async function recentCount(table: string, userId: string, seconds: number, extra?: { mode: string }) {
   let query = db().from(table).select('id', { count: 'exact', head: true }).eq('user_id', userId)
     .gte('created_at', new Date(Date.now() - seconds * 1000).toISOString());
@@ -59,30 +56,16 @@ const attemptBody = z.object({
 });
 
 // shortcut: the client says whether it solved the puzzle and the solutions are public files, so a cheater can lie; add server-issued puzzles and solve-time checks if the puzzle board gets abused.
-// shortcut: two rated attempts finishing at the same instant both start from the same rating and one update is lost; rare at one puzzle every few seconds.
 async function saveAttempt(me: Profile, body: z.infer<typeof attemptBody>) {
   // Far more than anyone can solve by hand: stops scripts, not players.
   if (await recentCount('chess_puzzle_attempts', me.user_id, 60) >= 30) throw new HttpError(429, 'Troppi puzzle in poco tempo, riprova tra un minuto.', 'rate_limited');
   const puzzle = await findPuzzle(body.id, body.band);
   if (body.mode === 'daily' && (await dailyPuzzle()).puzzle.id !== puzzle.id) throw new HttpError(400, 'Non è il puzzle di oggi.', 'not_daily');
 
-  // Only the first attempt on a puzzle is rated: the unique index (user_id, puzzle_id) where rated makes a second one fail, also when two arrive together.
-  const row = { user_id: me.user_id, puzzle_id: puzzle.id, rating: puzzle.rating, themes: puzzle.themes, solved: body.solved, mode: body.mode };
-  let rated = RATED_MODES.includes(body.mode);
-  let inserted = await db().from('chess_puzzle_attempts').insert({ ...row, rated });
-  if (rated && inserted.error?.code === '23505') {
-    rated = false;
-    inserted = await db().from('chess_puzzle_attempts').insert({ ...row, rated });
-  }
+  // The site keeps no puzzle rating: attempts only feed statistics, review and the daily streak.
+  const inserted = await db().from('chess_puzzle_attempts').insert({ user_id: me.user_id, puzzle_id: puzzle.id, rating: puzzle.rating, themes: puzzle.themes, solved: body.solved, mode: body.mode });
   if (inserted.error) throw inserted.error;
-
-  const current = puzzleRating(me);
-  if (!rated) return { rated, rating: current, delta: 0 };
-  const next = glickoUpdate(current, puzzleOpponent(puzzle.rating), body.solved ? 1 : 0);
-  // Only the puzzle key changes, so a game finishing at the same time keeps its own rating.
-  const saved = await db().rpc('chess_set_puzzle_rating', { uid: me.user_id, value: next });
-  if (saved.error) throw saved.error;
-  return { rated, rating: next, delta: Math.round(next.rating) - Math.round(current.rating) };
+  return { ok: true };
 }
 
 const runBody = z.object({ mode: z.enum(['storm', 'streak']), score: z.number().int().min(0) });
@@ -116,7 +99,6 @@ async function myPuzzles(me: Profile) {
   const dailyDates = rows.filter((row) => row.mode === 'daily' && row.solved).map((row) => romeDate(new Date(row.created_at)));
   const dailyTried = rows.some((row) => row.mode === 'daily' && romeDate(new Date(row.created_at)) === today);
   return {
-    rating: puzzleRating(me),
     stats: puzzleStats(rows),
     records: Object.fromEntries(records),
     daily: { streak: dailyStreak(dailyDates, today), solvedToday: dailyDates.includes(today), triedToday: dailyTried },
@@ -126,11 +108,6 @@ async function myPuzzles(me: Profile) {
 const PERIOD_MS = { day: 86_400_000, week: 7 * 86_400_000, all: null } as const;
 
 async function leaderboard(board: string, period: string) {
-  if (board === 'rating') {
-    const result = await db().rpc('chess_puzzle_rating_board');
-    if (result.error) throw result.error;
-    return result.data;
-  }
   const { mode } = z.object({ mode: z.enum(['storm', 'streak']) }).parse({ mode: board });
   const { span } = z.object({ span: z.enum(['day', 'week', 'all']) }).parse({ span: period });
   const ms = PERIOD_MS[span];

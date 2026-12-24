@@ -25,11 +25,6 @@ export const isBand = (band: number) => Number.isInteger(band) && band % 100 ===
 /** Modes saved one puzzle at a time. Storm and Streak only save the final score. */
 export type AttemptMode = 'puzzle' | 'hard' | 'daily' | 'review';
 export type RunMode = 'storm' | 'streak';
-/** Modes whose first attempt on a puzzle changes the puzzle rating. */
-export const RATED_MODES: readonly AttemptMode[] = ['puzzle', 'hard', 'daily'];
-
-/** The opponent in the rating update: the puzzle, with the certainty Lichess gives a well-played puzzle. */
-export const puzzleOpponent = (rating: number) => ({ rating, rd: 75, vol: 0.06, games: 0 });
 
 export type Verdict = 'correct' | 'solved' | 'wrong';
 

@@ -1,5 +1,6 @@
 import { api } from '@/lib/api';
-import type { Rating } from '@shared/glicko';
+import { puzzleStart } from '@shared/chesscom';
+import type { Profile } from '@shared/types';
 import { bandOf, toPuzzle, type AttemptMode, type Puzzle, type PuzzleRow, type PuzzleStats, type RunMode } from '@shared/puzzles';
 
 // Each band file is ~200 KB: loaded once per visit, then kept in memory.
@@ -55,15 +56,33 @@ export async function puzzleById(id: string, rating: number): Promise<Puzzle | n
   return row ? toPuzzle(row, band) : null;
 }
 
-export interface AttemptResult { rated: boolean; rating: Rating; delta: number }
+// The puzzle level lives only in this tab: it starts from the Chess.com rating and follows the session.
+const LEVEL_KEY = 'taxchess.puzzles.level';
 
-export const saveAttempt = (puzzle: Puzzle, mode: AttemptMode, solved: boolean) =>
-  api<AttemptResult>('puzzles/attempt', { body: { id: puzzle.id, band: puzzle.band, mode, solved } });
+/** The level saved in this tab, if a puzzle was already played here. */
+export function savedLevel(): number | null {
+  const saved = Number(sessionStorage.getItem(LEVEL_KEY));
+  return Number.isFinite(saved) && saved >= 400 ? saved : null;
+}
+
+export const sessionLevel = (profile: Profile | null) => savedLevel() ?? puzzleStart(profile?.ratings) ?? 1500;
+
+export const setSessionLevel = (level: number) => sessionStorage.setItem(LEVEL_KEY, String(level));
+
+let saveWarned = false;
+
+/** Saves an attempt for stats and review. A failure is told once per visit, as puzzles go on working without it. */
+export function saveAttempt(puzzle: Puzzle, mode: AttemptMode, solved: boolean, warn: (message: string) => void) {
+  api<{ ok: true }>('puzzles/attempt', { body: { id: puzzle.id, band: puzzle.band, mode, solved } }).catch((error: Error) => {
+    if (saveWarned) return;
+    saveWarned = true;
+    warn(`I risultati non vengono salvati per ora: ${error.message}`);
+  });
+}
 
 export const saveRun = (mode: RunMode, score: number) => api<{ ok: true }>('puzzles/run', { body: { mode, score } });
 
 export interface MyPuzzles {
-  rating: Rating;
   stats: PuzzleStats;
   records: Record<RunMode, number | null>;
   daily: { streak: number; solvedToday: boolean; triedToday: boolean };
@@ -73,9 +92,9 @@ export const fetchMine = () => api<MyPuzzles>('puzzles/me');
 
 export const fetchDaily = () => api<{ date: string; puzzle: Puzzle }>('puzzles/daily', { auth: false });
 
-export type Board = 'storm' | 'streak' | 'rating';
+export type Board = 'storm' | 'streak';
 export type Period = 'day' | 'week' | 'all';
-export interface LeaderRow { user_id: string; username: string; avatar_url: string | null; score?: number; rating?: number; games?: number }
+export interface LeaderRow { user_id: string; username: string; avatar_url: string | null; score: number }
 
 export const fetchLeaderboard = (board: Board, period: Period) =>
   api<{ rows: LeaderRow[] }>(`puzzles/leaderboard?board=${board}&period=${period}`, { auth: false });

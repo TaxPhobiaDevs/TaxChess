@@ -1,5 +1,5 @@
 import { CATEGORY_LABEL, type Category } from '@shared/time-controls';
-import { displayRating, INITIAL_RATING } from '@shared/glicko';
+import { displayRating } from '@shared/glicko';
 import type { PublicProfile } from '@shared/types';
 import { Avatar } from '@/ui/common';
 import { formatClock } from './format';
@@ -22,13 +22,14 @@ interface Props {
 }
 
 export function PlayerStrip({ profile, category, rating, remaining, running, pieceSet, capturedColor, captured, advantage, playing }: Props) {
-  const shown = rating ?? displayRating(profile.ratings[category] ?? INITIAL_RATING).value;
+  const live = profile.ratings[category];
+  const shown = rating ?? (live ? displayRating(live).value : null);
   const urgent = playing && remaining < 10_000;
   return (
     <div className="strip">
       <Avatar url={profile.avatar_url} name={profile.username} size={40} />
       <div className="strip-info">
-        <div className="strip-name"><span>{profile.username}</span><span className="muted tnum" title={CATEGORY_LABEL[category]}>{shown}</span></div>
+        <div className="strip-name"><span>{profile.username}</span>{shown !== null && <span className="muted tnum" title={`Elo Chess.com ${CATEGORY_LABEL[category]}`}>{shown}</span>}</div>
         <div className="captured" aria-label={advantage > 0 ? `Vantaggio materiale +${advantage}` : undefined}>
           {captured.length > 0 && (
             <span className="captured-tray">

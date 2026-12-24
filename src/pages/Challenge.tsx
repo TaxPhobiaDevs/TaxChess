@@ -59,7 +59,7 @@ export default function Challenge() {
         <Scene name="versus" tile={84} />
         <Avatar url={seek.profile?.avatar_url} name={seek.profile?.username ?? '?'} size={64} />
         <h1 className="page-title">{mine ? 'La tua sfida' : `${seek.profile?.username ?? 'Un giocatore'} ti sfida`}</h1>
-        <div className="strip-name"><CategoryIcon category={seek.category} />{formatControl({ base: seek.base_seconds, inc: seek.inc_seconds })} · {CATEGORY_LABEL[seek.category]} · {seek.rated ? 'classificata' : 'amichevole'}</div>
+        <div className="strip-name"><CategoryIcon category={seek.category} />{formatControl({ base: seek.base_seconds, inc: seek.inc_seconds })} · {CATEGORY_LABEL[seek.category]} · {seek.rated ? 'al tuo livello' : 'amichevole'}</div>
         {taken ? (
           <>
             <p className="muted">Questa sfida è già stata accettata.</p>

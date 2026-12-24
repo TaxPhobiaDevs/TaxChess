@@ -1,7 +1,6 @@
 import { Chess } from 'chess.js';
 import { applyMoveToClock, fallenFlag, firstMoveExpired, type Color } from '../../shared/clock.js';
-import { boardOutcome, colorOfTurn, hasMatingMaterial, parseUci, replay, scoreFor, START_FEN, type Result, type Termination } from '../../shared/game-rules.js';
-import { glickoUpdate, INITIAL_RATING, type Rating } from '../../shared/glicko.js';
+import { boardOutcome, colorOfTurn, hasMatingMaterial, parseUci, replay, START_FEN, type Result, type Termination } from '../../shared/game-rules.js';
 import { categoryOf, isValidControl, type Category, type TimeControl } from '../../shared/time-controls.js';
 import type { GameRow, Profile } from '../../shared/types.js';
 import { db } from './auth.js';
@@ -9,8 +8,10 @@ import { HttpError } from './http.js';
 
 const gamesTable = () => db().from('chess_games');
 
-function ratingOf(profile: Profile, category: Category): Rating {
-  return profile.ratings?.[category] ?? INITIAL_RATING;
+/** The Chess.com rating the player had when the game started, if their account is linked. */
+function ratingOf(profile: Profile, category: Category): number | null {
+  const rating = profile.ratings?.[category];
+  return rating ? Math.round(rating.rating) : null;
 }
 
 export async function loadGame(id: string): Promise<GameRow> {
@@ -40,8 +41,8 @@ export async function createGame(white: Profile, black: Profile, control: TimeCo
     white_ms: control.base * 1000,
     black_ms: control.base * 1000,
     turn_started_at: new Date().toISOString(),
-    white_rating: Math.round(ratingOf(white, category).rating),
-    black_rating: Math.round(ratingOf(black, category).rating),
+    white_rating: ratingOf(white, category),
+    black_rating: ratingOf(black, category),
   }).select('*').single();
   if (result.error) throw result.error;
   return result.data as unknown as GameRow;
@@ -52,7 +53,7 @@ interface Finish {
   termination: Termination;
 }
 
-/** Writes the end of a game and, for rated games, the Glicko-2 update of both players. */
+/** Writes the end of a game. Ratings come from Chess.com, so a game here never changes them. */
 async function finish(game: GameRow, outcome: Finish, patch: Record<string, unknown>, expectedPly: number): Promise<GameRow> {
   const aborted = outcome.result === null;
   const update: Record<string, unknown> = {
@@ -63,26 +64,6 @@ async function finish(game: GameRow, outcome: Finish, patch: Record<string, unkn
     draw_offer_by: null,
     ended_at: new Date().toISOString(),
   };
-  if (game.rated && !aborted) {
-    const profiles = await db().from('chess_profiles').select('*').in('user_id', [game.white_id, game.black_id]);
-    if (profiles.error) throw profiles.error;
-    const rows = profiles.data as unknown as Profile[];
-    const white = rows.find((row) => row.user_id === game.white_id);
-    const black = rows.find((row) => row.user_id === game.black_id);
-    if (white && black) {
-      const whiteBefore = ratingOf(white, game.category);
-      const blackBefore = ratingOf(black, game.category);
-      const whiteAfter = glickoUpdate(whiteBefore, blackBefore, scoreFor(outcome.result!, 'white'));
-      const blackAfter = glickoUpdate(blackBefore, whiteBefore, scoreFor(outcome.result!, 'black'));
-      update.white_delta = Math.round(whiteAfter.rating) - Math.round(whiteBefore.rating);
-      update.black_delta = Math.round(blackAfter.rating) - Math.round(blackBefore.rating);
-      const saves = await Promise.all([
-        db().from('chess_profiles').update({ ratings: { ...white.ratings, [game.category]: whiteAfter } }).eq('user_id', white.user_id),
-        db().from('chess_profiles').update({ ratings: { ...black.ratings, [game.category]: blackAfter } }).eq('user_id', black.user_id),
-      ]);
-      for (const save of saves) if (save.error) throw save.error;
-    }
-  }
   const result = await gamesTable().update(update).eq('id', game.id).eq('status', 'active').eq('ply', expectedPly).select('*').maybeSingle();
   if (result.error) throw result.error;
   if (!result.data) throw new HttpError(409, 'La partita è cambiata, riprova.', 'conflict');

@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { z } from 'zod';
 import { categoryOf, isValidControl, type TimeControl } from '../shared/time-controls.js';
-import { INITIAL_RATING } from '../shared/glicko.js';
 import type { Profile, SeekRow } from '../shared/types.js';
 import { saveAnalysis } from './_lib/analyses.js';
+import { chesscomRoute, freshRatings } from './_lib/chesscom.js';
 import { puzzlesRoute } from './_lib/puzzles.js';
 import { db, requirePlayer } from './_lib/auth.js';
 import { abort, claimFlag, createGame, drawAction, loadGame, playMove, rematch, resign } from './_lib/games.js';
@@ -66,7 +66,9 @@ async function seeksRoute(req: VercelRequest, res: VercelResponse, path: string[
     const control: TimeControl = { base: body.base, inc: body.inc };
     if (!isValidControl(control)) throw new HttpError(400, 'Controllo del tempo non valido.', 'invalid_control');
     const category = categoryOf(control);
-    const myRating = Math.round((me.ratings[category] ?? INITIAL_RATING).rating);
+    // The Chess.com rating of this category; without one, "at your level" has nothing to match on.
+    const mine = me.ratings[category];
+    const myRating = mine ? Math.round(mine.rating) : null;
     const now = new Date().toISOString();
 
     if (!body.private) {
@@ -74,7 +76,7 @@ async function seeksRoute(req: VercelRequest, res: VercelResponse, path: string[
       let query = db().from('chess_seeks').select('*').is('game_id', null).eq('is_private', false)
         .eq('base_seconds', body.base).eq('inc_seconds', body.inc).eq('rated', body.rated)
         .neq('user_id', me.user_id).gt('expires_at', now).order('created_at', { ascending: true }).limit(10);
-      if (body.rated) query = query.gte('rating', myRating - RATED_WINDOW).lte('rating', myRating + RATED_WINDOW);
+      if (body.rated && myRating !== null) query = query.gte('rating', myRating - RATED_WINDOW).lte('rating', myRating + RATED_WINDOW);
       const found = await query;
       if (found.error) throw found.error;
       for (const candidate of found.data as unknown as SeekRow[]) {
@@ -158,8 +160,9 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   if (path[0] === 'time') return json(res, 200, { now: Date.now() });
   if (path[0] === 'me' && path.length === 1) {
     method(req, ['GET']);
-    return json(res, 200, { profile: await requirePlayer(req, true) });
+    return json(res, 200, { profile: await freshRatings(await requirePlayer(req, true)) });
   }
+  if (path[0] === 'chesscom' && path.length === 1) return json(res, 200, await chesscomRoute(req));
   if (path[0] === 'seeks') return seeksRoute(req, res, path);
   if (path[0] === 'games' && path.length === 3) return gamesRoute(req, res, path);
   if (path[0] === 'puzzles' && path.length === 2) return json(res, 200, await puzzlesRoute(req, path));
