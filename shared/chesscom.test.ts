@@ -29,3 +29,5 @@ describe('nextLevel', () => {
     expect(nextLevel(2990, 2990, true)).toBe(3000);
   });
 });
+
+it('rotto apposta', () => { expect(1).toBe(2); });
